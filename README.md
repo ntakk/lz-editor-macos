@@ -144,10 +144,12 @@ lz
 ## Requirements & Build / 動作環境とビルド
 
 ### Requirements / 前提環境
-- Linux desktop environment (tested on **Raspberry Pi OS / Debian Trixie** & **Ubuntu GNOME**, Wayland / X11)
-- Rust toolchain (`rustc` / `cargo`, install via [rustup.rs](https://rustup.rs/)) *(only needed when building from source)*
-- Japanese monospace font installed on the system (e.g., `fonts-noto-cjk`, `fonts-ipafont-gothic`, or `fonts-vlgothic`)
-- Optional: `zenity` or `kdialog` for native Save/Open dialogs (falls back to built-in inline path prompt if unavailable)
+- **Linux**: desktop environment (tested on **Raspberry Pi OS / Debian Trixie** & **Ubuntu GNOME**, Wayland / X11)
+- **macOS**: Apple Silicon or Intel, with a Rust toolchain (see below). Japanese glyphs use the system Hiragino fonts automatically.
+- Rust toolchain (`rustc` / `cargo`, install via [rustup.rs](https://rustup.rs/) or `mise use -g rust@stable`) *(only needed when building from source; rustc 1.88+ recommended)*
+- Linux: a Japanese monospace font installed on the system (e.g., `fonts-noto-cjk`, `fonts-ipafont-gothic`, or `fonts-vlgothic`)
+- Linux optional: `zenity` or `kdialog` for native Save/Open dialogs (falls back to a built-in inline path prompt if unavailable)
+- macOS: Open/Save uses the system file panels; copy/paste uses the system clipboard (`pbcopy` / `pbpaste`)
 
 ### Build from Source / ソースからビルド
 
@@ -166,6 +168,30 @@ cp target/release/lz ./lz
 ./lz
 ./lz examples/welcome_ja.txt
 ```
+
+### macOS (Apple Silicon / Intel)
+
+A local `macos-port` build can produce a native GUI app with Hiragino fonts, system clipboard, and system Open/Save dialogs.
+
+```bash
+git clone https://github.com/TouryuTamane/lz-editor.git
+cd lz-editor
+# If you are using the macOS port branch:
+# git checkout macos-port
+
+# Tests / テスト
+cargo test
+
+# Run from the repo / リポジトリから起動
+cargo run --release -- examples/welcome_ja.txt
+
+# Build "LZ Editor.app" into target/macos-app/
+# --install copies it to ~/Applications/ only when that path does not already exist
+./scripts/build-macos-app.sh --install
+open ~/Applications/LZ\ Editor.app
+```
+
+The app bundle is ad-hoc signed (`codesign -s -`). Launching from Finder with no file argument starts an empty buffer (the 2-pane filer then uses your home directory). Passing a path on the command line, or `open -a "LZ Editor" --args /path/to/file.txt`, opens that file. Japanese IME has not been fully verified yet.
 
 ---
 
