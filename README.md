@@ -3,6 +3,9 @@
 **A VZ Editor-inspired, ultra-lightweight native GUI text editor & 2-pane filer for Linux, written in Rust.**  
 **Linux（Ubuntu / Raspberry Pi OS）向けに Rust で作成した、往年の VZ Editor 風・超軽量ネイティブ GUI テキストエディタ＆2画面ファイラー。**
 
+This `macos-port` branch is a macOS port of the original project. The upstream repository, license, and acknowledgements are recorded in [Upstream & Acknowledgements](#upstream--acknowledgements).  
+この `macos-port` ブランチは、オリジナルの LZ Editor を macOS 向けに移植したものです。元リポジトリ・ライセンス・謝辞は [Upstream & Acknowledgements](#upstream--acknowledgements) を参照してください。
+
 ---
 
 ## Screenshots / スクリーンショット
@@ -59,6 +62,9 @@ There are already excellent terminal-based (TUI) VZ Editor clones for Linux, suc
   Press `Ctrl+P`, `Ctrl+K+V`, `Alt+P`, or click `[EDIT]`/`[VIEW]` in the status bar to switch instantaneously between plain text editing and a VZ-navy-themed Markdown preview (headings, bold/italic/code, framed code blocks, lists/tasks, quotes, rules, links, and tables) while retaining keyboard scrolling, `ESC` filer switching, and `Ctrl+W` buffer switching.
 - **Compact GUI Menu Bar, Undo/Redo, Clipboard & Dynamic Title Bar / スリム GUI メニューバー・Undo/Redo・クリップボード・動的タイトル表示 (v0.2.0)**  
   Slim VZ-navy top menu bar (`ファイル` / `編集` / `ツール` / `About`) designed never to steal focus from VZ keybindings, providing Save As, Close Buffer, Undo/Redo history, Cut/Copy/Paste clipboard integration, and an About dialog. The OS window title bar updates live with the current filename, dirty state (`*`), or active 2-pane filer directory.
+- **macOS port (`macos-port` branch) / macOS 移植**  
+  Loads the system Hiragino fonts automatically, uses the macOS pasteboard in-process via `arboard` (the same path as ⌘V, including the Edit menu), shows native Open/Save panels through `rfd`, and can be bundled as an ad-hoc signed `LZ Editor.app`.  
+  ヒラギノフォントの自動読込、`arboard` による macOS クリップボード（⌘V と同じ経路で編集メニューの貼り付けにも対応）、`rfd` による標準の開く／保存シート、adhoc 署名付き `LZ Editor.app` の作成に対応しています。
 
 ---
 
@@ -149,7 +155,7 @@ lz
 - Rust toolchain (`rustc` / `cargo`, install via [rustup.rs](https://rustup.rs/) or `mise use -g rust@stable`) *(only needed when building from source; rustc 1.88+ recommended)*
 - Linux: a Japanese monospace font installed on the system (e.g., `fonts-noto-cjk`, `fonts-ipafont-gothic`, or `fonts-vlgothic`)
 - Linux optional: `zenity` or `kdialog` for native Save/Open dialogs (falls back to a built-in inline path prompt if unavailable)
-- macOS: Open/Save uses the system file panels; copy/paste uses the system clipboard (`pbcopy` / `pbpaste`)
+- macOS: Open/Save uses the system file panels (`rfd`); copy/paste uses the system pasteboard in-process (`arboard`)
 
 ### Build from Source / ソースからビルド
 
@@ -171,27 +177,51 @@ cp target/release/lz ./lz
 
 ### macOS (Apple Silicon / Intel)
 
-A local `macos-port` build can produce a native GUI app with Hiragino fonts, system clipboard, and system Open/Save dialogs.
+Use the `macos-port` branch. A Rust toolchain 1.88+ is required; on macai this is installed with mise as `rust@stable`.
+
+`macos-port` ブランチを使います。Rust 1.88 以上が必要です。macai では mise で `rust@stable` を入れています。
 
 ```bash
-git clone https://github.com/TouryuTamane/lz-editor.git
+# Toolchain (mise) / ツールチェーン
+mise use -g rust@stable
+# rustc --version  # 1.88+ (this port was built with 1.100.0)
+
+# Clone this repository, then:
 cd lz-editor
-# If you are using the macOS port branch:
-# git checkout macos-port
+git checkout macos-port
 
 # Tests / テスト
 cargo test
 
-# Run from the repo / リポジトリから起動
-cargo run --release -- examples/welcome_ja.txt
+# Release binary / リリースビルド
+cargo build --release
+./target/release/lz examples/welcome_ja.txt
+# or: cargo run --release -- examples/welcome_ja.txt
 
-# Build "LZ Editor.app" into target/macos-app/
+# App bundle / .app 化
+# Writes "LZ Editor.app" to target/macos-app/
 # --install copies it to ~/Applications/ only when that path does not already exist
 ./scripts/build-macos-app.sh --install
 open ~/Applications/LZ\ Editor.app
 ```
 
-The app bundle is ad-hoc signed (`codesign -s -`). Launching from Finder with no file argument starts an empty buffer (the 2-pane filer then uses your home directory). Passing a path on the command line, or `open -a "LZ Editor" --args /path/to/file.txt`, opens that file. Japanese IME has not been fully verified yet.
+The bundle is ad-hoc signed (`codesign -s -`). Double-clicking `LZ Editor.app` in Finder (no file argument) starts an empty buffer; the 2-pane filer then uses the home directory.
+
+`.app` は ad-hoc 署名（`codesign -s -`）です。Finder から引数なしで起動すると空のバッファが開き、2画面ファイラーの初期ディレクトリはホームになります。
+
+#### Known limitations / 既知の制限
+
+- **Opening a file from Finder is not wired up yet.** “Open With” / dropping a file on the icon / `open -a "LZ Editor" /path/to/file.txt` starts the app but does not pass the path (egui/winit does not handle the macOS Apple Event). Workaround:  
+  **Finder の「このアプリで開く」、アイコンへのドロップ、`open -a "LZ Editor" /path/to/file.txt` ではファイルが開きません**（Apple Event が渡らないため）。回避策:
+
+  ```bash
+  open -a "LZ Editor" --args /path/to/file.txt
+  # or run the binary directly:
+  ./target/release/lz /path/to/file.txt
+  ```
+
+- Japanese IME (inline conversion and candidate window placement) has not been fully verified yet.  
+  日本語 IME（インライン変換・候補ウィンドウ位置）は未検証です。
 
 ---
 
@@ -201,6 +231,25 @@ The app bundle is ad-hoc signed (`codesign -s -`). Launching from Finder with no
 - [x] **Phase 2 (v0.1.1)**: Instant `ESC` 2-pane VZ Filer (copy/move/delete/rename/mkdir/mark/sort), `Ctrl+W` multi-buffer switching, `.deb` / `.rpm` packaging
 - [x] **v0.2.0**: Real-time font size scaling (`Ctrl++`/`-`/`0`), Markdown Edit/View mode (`Ctrl+P` / `Ctrl+K+V` / `Alt+P`), VZ-safe GUI menu bar, Undo/Redo, clipboard operations, dynamic OS window title bar
 - [ ] **Phase 3 (Planned)**: Search & replace (`Ctrl+Q+F` / `Ctrl+Q+A`), Shift_JIS / EUC-JP encoding detection & conversion, customizable config file
+
+---
+
+## Upstream & Acknowledgements / 元リポジトリと謝辞
+
+This macOS port is based on **LZ Editor**, created and published by **Touryu Tamane**.
+
+この macOS 移植は、**Touryu Tamane** 氏が作成・公開した **LZ Editor** を元にしています。
+
+- Original repository / 元リポジトリ: <https://github.com/TouryuTamane/lz-editor>
+- Author / 作者: [Touryu Tamane](https://github.com/TouryuTamane)
+- License / ライセンス: [MIT License](LICENSE) © 2026 Touryu Tamane
+- Base commit / ベースにしたコミット: [`adab5d2`](https://github.com/TouryuTamane/lz-editor/commit/adab5d2b9cf97fb468be8c7661bcca8fd0c246c4) (`Fix GNOME dock icon grouping with app_id, StartupWMClass, and embedded 64x64 icon`)
+
+Thank you, Touryu Tamane, for releasing LZ Editor as open source. The diamond cursor, 2-pane filer, and PC-98 aesthetic are yours; this branch only adds macOS-specific wiring (fonts, clipboard, file dialogs, and an `.app` bundle) on top of that work.  
+Touryu Tamane 氏が LZ Editor をオープンソースとして公開してくださったことに感謝します。ダイヤモンドカーソル、2画面ファイラー、PC-98 風のデザインはオリジナルの成果です。このブランチは、その上に macOS 向けの接続（フォント、クリップボード、ファイルダイアログ、`.app` 化）を足したものです。
+
+Upstream Linux packages and releases remain on the original GitHub repository.  
+Linux 向けのパッケージとリリースは、引き続き元の GitHub リポジトリを参照してください。
 
 ---
 
