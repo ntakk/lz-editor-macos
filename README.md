@@ -220,8 +220,8 @@ The bundle is ad-hoc signed (`codesign -s -`). Double-clicking `LZ Editor.app` i
   ./target/release/lz /path/to/file.txt
   ```
 
-- Japanese IME (inline conversion and candidate window placement) has not been fully verified yet.  
-  日本語 IME（インライン変換・候補ウィンドウ位置）は未検証です。
+- Japanese IME (inline conversion and candidate window placement) has been verified on a real macOS machine (2026-11-24).  
+  日本語 IME（変換中の文字と候補ウィンドウの位置）は macOS 実機で動作確認済み（2026-11-24）。
 
 ---
 
