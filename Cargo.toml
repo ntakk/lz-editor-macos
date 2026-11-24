@@ -26,6 +26,9 @@ strip = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 rfd = { version = "0.18", default-features = false }
+# Same in-process pasteboard path that egui uses for Cmd+V (eframe already pulls arboard).
+# Spawning `pbpaste` from a GUI app can return empty on modern macOS.
+arboard = "3"
 
 [package.metadata.deb]
 maintainer = "Touryu Tamane <touryutamane@gmail.com>"

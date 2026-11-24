@@ -4535,29 +4535,70 @@ impl LzEditorApp {
     }
 }
 
+#[cfg(target_os = "macos")]
+fn macos_is_main_thread() -> bool {
+    // NSPasteboard / arboard must be used on the main thread. cargo test
+    // runs cases on worker threads, which would SIGSEGV without this check.
+    unsafe extern "C" {
+        fn pthread_main_np() -> i32;
+    }
+    unsafe { pthread_main_np() != 0 }
+}
+
+#[cfg(target_os = "macos")]
+fn macos_pbcopy(text: &str) -> bool {
+    use std::io::Write;
+    use std::process::{Command, Stdio};
+
+    let mut child = match Command::new("/usr/bin/pbcopy")
+        .stdin(Stdio::piped())
+        .spawn()
+    {
+        Ok(c) => c,
+        Err(_) => return false,
+    };
+    let ok = child
+        .stdin
+        .as_mut()
+        .and_then(|stdin| stdin.write_all(text.as_bytes()).ok())
+        .is_some();
+    match child.wait() {
+        Ok(status) => ok && status.success(),
+        Err(_) => false,
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn macos_pbpaste() -> Option<String> {
+    use std::process::Command;
+
+    let out = Command::new("/usr/bin/pbpaste").output().ok()?;
+    if out.status.success() {
+        String::from_utf8(out.stdout).ok()
+    } else {
+        None
+    }
+}
+
 /// Write UTF-8 text to the OS clipboard.
 ///
-/// On macOS this uses `pbcopy`. On Linux this is a no-op; Linux copy still goes
-/// through `ctx.copy_text` (existing behavior).
+/// On macOS, prefer in-process `arboard` (NSPasteboard) — the same backend
+/// egui-winit uses for `ctx.copy_text` / Cmd+V. `arboard` must run on the
+/// main thread; `pbcopy` is used as a fallback (and from unit-test worker
+/// threads). On Linux this is a no-op; Linux copy still goes through
+/// `ctx.copy_text`.
 fn write_system_clipboard(text: &str) -> bool {
     #[cfg(target_os = "macos")]
     {
-        use std::io::Write;
-        use std::process::{Command, Stdio};
-
-        let mut child = match Command::new("pbcopy").stdin(Stdio::piped()).spawn() {
-            Ok(c) => c,
-            Err(_) => return false,
-        };
-        let ok = child
-            .stdin
-            .as_mut()
-            .and_then(|stdin| stdin.write_all(text.as_bytes()).ok())
-            .is_some();
-        match child.wait() {
-            Ok(status) => ok && status.success(),
-            Err(_) => false,
+        if macos_is_main_thread() {
+            if arboard::Clipboard::new()
+                .and_then(|mut clipboard| clipboard.set_text(text))
+                .is_ok()
+            {
+                return true;
+            }
         }
+        macos_pbcopy(text)
     }
 
     #[cfg(not(target_os = "macos"))]
@@ -4569,22 +4610,24 @@ fn write_system_clipboard(text: &str) -> bool {
 
 /// Attempt to read UTF-8 text from the system clipboard.
 ///
-/// macOS: `pbpaste`. Linux: Wayland `wl-paste`, then X11 `xclip` / `xsel`.
+/// macOS: in-process `arboard` on the main thread (same path as Cmd+V);
+/// `pbpaste` otherwise. Linux: Wayland `wl-paste`, then X11 `xclip` / `xsel`.
 fn read_system_clipboard() -> Option<String> {
-    use std::process::Command;
-
     #[cfg(target_os = "macos")]
     {
-        let out = Command::new("pbpaste").output().ok()?;
-        if out.status.success() {
-            String::from_utf8(out.stdout).ok()
-        } else {
-            None
+        if macos_is_main_thread() {
+            if let Ok(mut clipboard) = arboard::Clipboard::new() {
+                if let Ok(s) = clipboard.get_text() {
+                    return Some(s);
+                }
+            }
         }
+        macos_pbpaste()
     }
 
     #[cfg(not(target_os = "macos"))]
     {
+        use std::process::Command;
         if std::env::var_os("WAYLAND_DISPLAY").is_some() {
             if let Ok(out) = Command::new("wl-paste").arg("--no-newline").output() {
                 if out.status.success() {
@@ -5021,22 +5064,66 @@ mod tests {
     }
 
     #[cfg(target_os = "macos")]
+    fn with_exclusive_os_clipboard<F: FnOnce()>(f: F) {
+        static LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _guard = LOCK.lock().expect("clipboard test lock");
+        f();
+    }
+
+    #[cfg(target_os = "macos")]
     #[test]
     fn test_macos_clipboard_roundtrip_utf8() {
-        let previous = super::read_system_clipboard();
-        let sample = "こんにちは LZ Editor — 日本語 UTF-8 🧪\n2行目";
-        assert!(
-            super::write_system_clipboard(sample),
-            "pbcopy should succeed"
-        );
-        let read_back = super::read_system_clipboard();
-        let restore_ok = match previous {
-            Some(text) => super::write_system_clipboard(&text),
-            None => super::write_system_clipboard(""),
-        };
-        assert_eq!(read_back.as_deref(), Some(sample));
-        assert!(restore_ok, "restoring the previous clipboard should succeed");
+        with_exclusive_os_clipboard(|| {
+            let previous = super::read_system_clipboard();
+            let sample = "こんにちは LZ Editor — 日本語 UTF-8 🧪\n2行目";
+            assert!(
+                super::write_system_clipboard(sample),
+                "writing the OS clipboard should succeed"
+            );
+            let read_back = super::read_system_clipboard();
+            let restore_ok = match previous {
+                Some(text) => super::write_system_clipboard(&text),
+                None => super::write_system_clipboard(""),
+            };
+            assert_eq!(read_back.as_deref(), Some(sample));
+            assert!(restore_ok, "restoring the previous clipboard should succeed");
+        });
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn test_menu_paste_reads_os_clipboard_when_internal_is_empty() {
+        // Mirrors the reported bug: text copied in another app is on the OS
+        // clipboard, but LZ Editor has never copied internally.
+        with_exclusive_os_clipboard(|| {
+            let previous = super::read_system_clipboard();
+            let sample = "別アプリからコピーした文字列";
+            assert!(
+                super::write_system_clipboard(sample),
+                "writing the OS clipboard should succeed"
+            );
+
+            let mut app = make_test_app();
+            app.internal_clipboard.clear();
+            app.menu_paste();
+
+            let content = app.cur_buf().lines.join(app.cur_buf().line_ending);
+            let restore_ok = match previous {
+                Some(text) => super::write_system_clipboard(&text),
+                None => super::write_system_clipboard(""),
+            };
+            assert!(
+                content.contains(sample),
+                "menu paste should insert OS clipboard text; status={:?} content={:?}",
+                app.status_message,
+                content
+            );
+            assert!(
+                app.status_message.contains("貼り付け"),
+                "status should confirm paste: {:?}",
+                app.status_message
+            );
+            assert!(restore_ok, "restoring the previous clipboard should succeed");
+        });
     }
 }
-
-
