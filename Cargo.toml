@@ -24,6 +24,9 @@ lto = true
 codegen-units = 1
 strip = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+rfd = { version = "0.18", default-features = false }
+
 [package.metadata.deb]
 maintainer = "Touryu Tamane <touryutamane@gmail.com>"
 copyright = "2026, Touryu Tamane"
