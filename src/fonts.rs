@@ -71,8 +71,14 @@ pub fn configure_japanese_fonts(ctx: &egui::Context) -> Option<String> {
         }
     }
 
-    // Priority 2: Direct filesystem fallbacks for Ubuntu & Raspberry Pi OS.
+    // Priority 2: Direct filesystem fallbacks (macOS, then Ubuntu & Raspberry Pi OS).
     let static_fallbacks: &[(&str, u32)] = &[
+        // macOS system Japanese fonts (APFS resolves NFC paths). Prefer Hiragino Sans W3.
+        ("/System/Library/Fonts/ヒラギノ角ゴシック W3.ttc", 0),
+        ("/System/Library/Fonts/ヒラギノ角ゴシック W4.ttc", 0),
+        ("/System/Library/Fonts/ヒラギノ丸ゴ ProN W4.ttc", 0),
+        ("/System/Library/Fonts/Supplemental/Arial Unicode.ttf", 0),
+        ("/Library/Fonts/Arial Unicode.ttf", 0),
         ("/usr/share/fonts/opentype/ipafont-gothic/ipag.ttf", 0),
         ("/usr/share/fonts/truetype/vlgothic/VL-Gothic-Regular.ttf", 0),
         ("/usr/share/fonts/truetype/takao-gothic/TakaoGothic.ttf", 0),
