@@ -874,6 +874,7 @@ impl LzEditorApp {
             self.cur_buf().current_line_str().to_string()
         };
         self.internal_clipboard = text.clone();
+        write_system_clipboard(&text);
         ctx.copy_text(text);
         self.status_message = if self.is_markdown_view() {
             "ドキュメント全体をクリップボードへコピーしました".to_string()
@@ -888,6 +889,7 @@ impl LzEditorApp {
         }
         let line = self.cur_buf().current_line_str().to_string();
         self.internal_clipboard = line.clone();
+        write_system_clipboard(&line);
         ctx.copy_text(line);
         self.cur_buf_mut().delete_current_line();
         self.need_scroll_to_cursor = true;
@@ -4533,34 +4535,81 @@ impl LzEditorApp {
     }
 }
 
-/// Attempt to read UTF-8 text from the Linux system clipboard (Wayland `wl-paste`, X11 `xclip`/`xsel`).
+/// Write UTF-8 text to the OS clipboard.
+///
+/// On macOS this uses `pbcopy`. On Linux this is a no-op; Linux copy still goes
+/// through `ctx.copy_text` (existing behavior).
+fn write_system_clipboard(text: &str) -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        use std::io::Write;
+        use std::process::{Command, Stdio};
+
+        let mut child = match Command::new("pbcopy").stdin(Stdio::piped()).spawn() {
+            Ok(c) => c,
+            Err(_) => return false,
+        };
+        let ok = child
+            .stdin
+            .as_mut()
+            .and_then(|stdin| stdin.write_all(text.as_bytes()).ok())
+            .is_some();
+        match child.wait() {
+            Ok(status) => ok && status.success(),
+            Err(_) => false,
+        }
+    }
+
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = text;
+        false
+    }
+}
+
+/// Attempt to read UTF-8 text from the system clipboard.
+///
+/// macOS: `pbpaste`. Linux: Wayland `wl-paste`, then X11 `xclip` / `xsel`.
 fn read_system_clipboard() -> Option<String> {
     use std::process::Command;
 
-    if std::env::var_os("WAYLAND_DISPLAY").is_some() {
-        if let Ok(out) = Command::new("wl-paste").arg("--no-newline").output() {
-            if out.status.success() {
-                if let Ok(s) = String::from_utf8(out.stdout) {
-                    return Some(s);
-                }
-            }
+    #[cfg(target_os = "macos")]
+    {
+        let out = Command::new("pbpaste").output().ok()?;
+        if out.status.success() {
+            String::from_utf8(out.stdout).ok()
+        } else {
+            None
         }
     }
 
-    for (bin, args) in [
-        ("xclip", &["-o", "-selection", "clipboard"][..]),
-        ("xsel", &["--clipboard", "--output"][..]),
-    ] {
-        if let Ok(out) = Command::new(bin).args(args).output() {
-            if out.status.success() {
-                if let Ok(s) = String::from_utf8(out.stdout) {
-                    return Some(s);
+    #[cfg(not(target_os = "macos"))]
+    {
+        if std::env::var_os("WAYLAND_DISPLAY").is_some() {
+            if let Ok(out) = Command::new("wl-paste").arg("--no-newline").output() {
+                if out.status.success() {
+                    if let Ok(s) = String::from_utf8(out.stdout) {
+                        return Some(s);
+                    }
                 }
             }
         }
-    }
 
-    None
+        for (bin, args) in [
+            ("xclip", &["-o", "-selection", "clipboard"][..]),
+            ("xsel", &["--clipboard", "--output"][..]),
+        ] {
+            if let Ok(out) = Command::new(bin).args(args).output() {
+                if out.status.success() {
+                    if let Ok(s) = String::from_utf8(out.stdout) {
+                        return Some(s);
+                    }
+                }
+            }
+        }
+
+        None
+    }
 }
 
 fn truncate_path_left(s: &str, max_cols: usize) -> String {
@@ -4969,6 +5018,24 @@ mod tests {
             app.render_editor_canvas(ctx);
             app.render_about_dialog(ctx);
         });
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn test_macos_clipboard_roundtrip_utf8() {
+        let previous = super::read_system_clipboard();
+        let sample = "こんにちは LZ Editor — 日本語 UTF-8 🧪\n2行目";
+        assert!(
+            super::write_system_clipboard(sample),
+            "pbcopy should succeed"
+        );
+        let read_back = super::read_system_clipboard();
+        let restore_ok = match previous {
+            Some(text) => super::write_system_clipboard(&text),
+            None => super::write_system_clipboard(""),
+        };
+        assert_eq!(read_back.as_deref(), Some(sample));
+        assert!(restore_ok, "restoring the previous clipboard should succeed");
     }
 }
 
