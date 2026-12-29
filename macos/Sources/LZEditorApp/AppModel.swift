@@ -53,6 +53,7 @@ enum MenuAction {
     case bufferList, previousBuffer
     case print
     case recordMacro, playMacro, macroHistory
+    case loadDef, vzMacros
 }
 
 enum EditorAction {
@@ -73,6 +74,7 @@ enum OverlayKind {
     case confirmCopyOrMove(isMove: Bool, targets: [FileEntry], dstDir: URL)
     case confirmDelete(targets: [FileEntry])
     case confirmCloseBuffer(idx: Int, name: String)
+    case vzPrompt
 }
 
 struct MenuEntryModel {
@@ -127,6 +129,10 @@ final class AppModel {
     var buffers: [BufferSlot]
     weak var previousSlot: BufferSlot?
     var picker: ListPicker?
+    lazy var vz = makeVZMachine()
+    var vzPump: Timer?
+    var vzDeferred: (() -> Void)?
+    var vzPrompt: VZPrompt?
     let macros = KeyboardMacroRecorder()
     var printOperationHandler: ((NSPrintOperation) -> Void)?
     var unmappableHandler: ((TextBuffer, [Unicode.Scalar]) -> UnmappableChoice)?
@@ -854,6 +860,8 @@ final class AppModel {
                 .item(macros.isRecording ? "マクロ記録を終了" : "マクロ記録を開始", shortcut: "⌥⌘R", action: .recordMacro, enabled: macros.isRecording || !inMd),
                 .item("マクロを再生", shortcut: "⌥⌘P", action: .playMacro, enabled: !macros.isRecording && !macros.history.isEmpty && !inMd),
                 .item("マクロ履歴...", shortcut: "⌥⌘M", action: .macroHistory, enabled: !macros.isRecording && !macros.history.isEmpty && !inMd),
+                .item("VZ DEF ファイルを読み込む...", shortcut: "⌥⌘O", action: .loadDef, enabled: true),
+                .item("VZ マクロ一覧...", shortcut: "⌥⌘V", action: .vzMacros, enabled: !macros.isRecording && !vz.globalMacros.isEmpty && !inMd),
                 .separator,
                 .item(settings.wordWrap ? "右端で折り返さない" : "右端で折り返す", shortcut: "", action: .toggleWrap, enabled: true),
                 .item("設定...", shortcut: "⌘,", action: .settings, enabled: true),
@@ -898,6 +906,8 @@ final class AppModel {
         case .recordMacro: toggleMacroRecording()
         case .playMacro: playMacro()
         case .macroHistory: showMacroHistory()
+        case .loadDef: chooseDefFile()
+        case .vzMacros: showVZMacros()
         case .bufferList: showBufferList()
         case .print: showPrintPicker()
         case .previousBuffer:
@@ -1047,6 +1057,9 @@ final class AppModel {
                 statusMessage = "\(ok)件を削除しました"
             }
             overlay = .none
+        case .vzPrompt:
+            finishVZPrompt(true)
+            return
         case .confirmCloseBuffer(let idx, _):
             forceCloseBuffer(idx)
             return
@@ -1058,6 +1071,9 @@ final class AppModel {
 
     func submitOverlayInput() {
         switch overlay {
+        case .vzPrompt:
+            finishVZPrompt(true)
+            return
         case .rename(let src, _):
             do {
                 let newPath = try FileOps.renameEntry(src: src, newName: overlayInput)
@@ -1093,6 +1109,7 @@ final class AppModel {
     }
 
     func cancelOverlay() {
+        if case .vzPrompt = overlay { finishVZPrompt(false); return }
         overlay = .none
         statusMessage = "キャンセルしました"
         notify()

@@ -65,6 +65,8 @@
 - **Keyboard Macro Recording, Playback & History (v0.3.0)**  
   - **Recording (`Option+Command+R`)**: A red **`● REC`** badge appears while typing, committed IME text, deletions, cursor movement, selections, and clipboard operations are recorded. Undo/Redo is disabled during recording, and an empty recording keeps the previous macro.
   - **Playback & History (`Option+Command+P` / `Option+Command+M`)**: Replay the latest macro, or choose one of the last 10 from the history list. One Undo reverts a whole playback. History lasts until the app quits.
+- **VZ-Compatible Macros (Unreleased)**  
+  Load a `.DEF` file you provide with `Option+Command+O` and run its macros from the list (`Option+Command+V`) or with the keys the file assigns (`^X`, `^Q X`, `^K X`, `@X` as `Option+X`, and `F1`–`F10`). The interpreter runs 16-bit expressions, control flow, subroutines, waits, key input, editing commands, pop-up menus, and messages. `Command+.` stops a running macro, and one Undo reverts its edits. `VZ.DEF` and other original VZ definition files are not included.
 - **Sandboxed by Default**  
   Runs with the App Sandbox and the Hardened Runtime and only accesses files and folders you choose. See [Security](#security).
 
@@ -130,6 +132,9 @@
 | `Option+Command+R` | Start / stop keyboard macro recording |
 | `Option+Command+P` | Play back the latest keyboard macro |
 | `Option+Command+M` | Open macro history (`↑`/`↓` + `Return` or `1`–`9` to play) |
+| `Option+Command+O` | Load a VZ `.DEF` file |
+| `Option+Command+V` | Open the VZ macro list (stops a running macro) |
+| `Command+.` | Stop the running VZ macro |
 | `Command++` / `Command+-` / `Command+0` | Zoom font size in / out / reset |
 | `Command+,` | Open Settings |
 
@@ -243,7 +248,7 @@ ditto "../target/macos-native-app/LZ Editor.app" "/Applications/LZ Editor.app"
 | Path | Contents |
 | :--- | :--- |
 | `macos/Sources/LZEditorCore/` | Text buffer, selections, search, encodings, filer, Markdown parser, macros, and path checks |
-| `macos/Sources/LZEditorCore/Macro/` | VZ-compatible macro language: DEF decoding, lexer, syntax tree, and parser |
+| `macos/Sources/LZEditorCore/Macro/` | VZ-compatible macro language: DEF decoding, lexer, parser, interpreter, and editor bridge |
 | `macos/Sources/LZEditorApp/` | AppKit interface, input handling, settings, and printing |
 | `macos/Resources/` | `Info.plist` and entitlements |
 | `macos/Tests/` | Unit tests |
@@ -256,7 +261,8 @@ ditto "../target/macos-native-app/LZ Editor.app" "/Applications/LZ Editor.app"
 - Rename and create operations accept only a single file or folder name and reject `..`, `/`, and control characters.
 - Files larger than 32 MiB are not opened.
 - Markdown and About links open only `http` and `https` URLs.
-- The app does not spawn a shell.
+- The app does not spawn a shell, and VZ macros cannot run shell or DOS commands.
+- VZ macros save only to files that are already open and open new files only through the Open panel. A macro stops after 2,000,000 steps without user input.
 
 ### Publishing a Release
 
@@ -274,6 +280,7 @@ Push a `v<version>` tag to run `.github/workflows/release.yml`. It tests and bui
 ### Unreleased
 
 - [x] VZ `.DEF` macro parser (UTF-8 / Shift_JIS) in `LZEditorCore`
+- [x] VZ macro interpreter with editing commands and pop-up menus
 
 ### Planned
 

@@ -63,6 +63,8 @@
 - **キーボードマクロ記録・再生・履歴 (v0.3.0)**  
   - **記録（`Option+Command+R`）**: 記録中は赤色の **`● REC`** バッジを表示し、文字入力（IME の確定文字列を含む）、削除、カーソル移動、範囲選択、クリップボード操作を記録します。記録中は Undo/Redo を無効にし、操作 0 件で終了した場合は直前のマクロを保持します。
   - **再生＆履歴（`Option+Command+P` / `Option+Command+M`）**: 直前のマクロを再生するほか、直近 10 件の履歴から選んで再生できます。再生した内容は Undo 1回で元に戻せます。履歴はアプリを終了するまで保持されます。
+- **VZ 互換マクロ（未リリース）**  
+  ご自身で用意した `.DEF` ファイルを `Option+Command+O` で読み込み、一覧（`Option+Command+V`）か DEF に定義されたキー（`^X`、`^Q X`、`^K X`、`@X` は `Option+X`、`F1`〜`F10`）で実行できます。16 ビット演算、制御構文、サブルーチン、待機、キー入力、編集コマンド、ポップアップメニュー、メッセージ表示に対応しています。実行中のマクロは `Command+.` で中断でき、変更は Undo 1回で元に戻せます。`VZ.DEF` など VZ 本家の定義ファイルは同梱していません。
 - **App Sandbox 対応**  
   App Sandbox と Hardened Runtime を有効にし、ユーザーが選んだファイルとフォルダにだけアクセスします。詳しくは[セキュリティ](#セキュリティ)を参照してください。
 
@@ -128,7 +130,10 @@
 | `Option+Command+R` | キーボードマクロの記録開始 / 終了 |
 | `Option+Command+P` | 直前に記録したキーボードマクロを再生 |
 | `Option+Command+M` | キーボードマクロ履歴一覧（`↑`/`↓`＋`Return` または `1`〜`9` で再生） |
-| `Command++` / `Command+-` / `Command+0` | フォントサイズ拡大・縮小・リセット |
+| `Option+Command+O` | VZ の `.DEF` ファイルを読み込む |
+| `Option+Command+V` | VZ マクロ一覧（実行中は中断） |
+| `Command+.` | 実行中の VZ マクロを中断 |
+| `Command++` / `Command+- / `Command+0` | フォントサイズ拡大・縮小・リセット |
 | `Command+,` | 設定画面を開く |
 
 ### 2画面ファイラー画面
@@ -241,7 +246,7 @@ ditto "../target/macos-native-app/LZ Editor.app" "/Applications/LZ Editor.app"
 | パス | 内容 |
 | :--- | :--- |
 | `macos/Sources/LZEditorCore/` | テキストバッファ、範囲選択、検索、文字コード、ファイラー、Markdown 解析、マクロ、パス検証 |
-| `macos/Sources/LZEditorCore/Macro/` | VZ 互換マクロ言語: DEF の文字コード判定、字句解析、構文木、構文解析 |
+| `macos/Sources/LZEditorCore/Macro/` | VZ 互換マクロ言語: DEF の文字コード判定、字句解析、構文解析、インタプリタ、エディタ連携 |
 | `macos/Sources/LZEditorApp/` | AppKit の画面、入力処理、設定画面、印刷 |
 | `macos/Resources/` | `Info.plist` とエンタイトルメント |
 | `macos/Tests/` | 単体テスト |
@@ -254,7 +259,8 @@ ditto "../target/macos-native-app/LZ Editor.app" "/Applications/LZ Editor.app"
 - リネームと新規作成では単一のファイル名・フォルダ名だけを受け付け、`..`、`/`、制御文字を拒否します。
 - 32 MiB を超えるファイルは開きません。
 - Markdown と About のリンクは `http` と `https` の URL だけを開きます。
-- アプリからシェルを起動しません。
+- アプリからシェルを起動しません。VZ マクロからもシェルや DOS コマンドは実行できません。
+- VZ マクロが保存できるのは開いているファイルだけで、新しいファイルは「開く」パネルで選びます。入力がないまま 2,000,000 ステップを実行したマクロは停止します。
 
 ### リリースの公開
 
@@ -272,6 +278,7 @@ ditto "../target/macos-native-app/LZ Editor.app" "/Applications/LZ Editor.app"
 ### 未リリース
 
 - [x] `LZEditorCore` の VZ `.DEF` マクロ構文解析（UTF-8 / Shift_JIS）
+- [x] 編集コマンドとポップアップメニューに対応した VZ マクロのインタプリタ
 
 ### 今後の予定
 
