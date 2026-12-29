@@ -8,27 +8,39 @@
       <stop offset="0%" stop-color="#70E8FF"/>
       <stop offset="100%" stop-color="#2E8CD0"/>
     </linearGradient>
+    <clipPath id="tile">
+      <rect x="12.5" y="12.5" width="103" height="103" rx="23"/>
+    </clipPath>
   </defs>
-  <!-- Window frame -->
-  <rect x="6" y="6" width="116" height="116" rx="16" ry="16" fill="url(#bg)" stroke="#40D2FF" stroke-width="4"/>
-  <!-- Top VZ status bar -->
-  <path d="M10 20 Q10 10 20 10 H108 Q118 10 118 20 V29 H10 Z" fill="#163E82"/>
-  <line x1="10" y1="29" x2="118" y2="29" stroke="#40D2FF" stroke-width="2"/>
-  <rect x="18" y="15" width="22" height="9" rx="2" fill="#40D2FF"/>
-  <rect x="82" y="17" width="28" height="5" rx="2" fill="#70E8FF" opacity="0.85"/>
-  <!-- Vector letter L -->
-  <path d="M22 44 H32 V74 H48 V83 H22 Z" fill="#EAF4FF"/>
-  <!-- Vector letter Z -->
-  <path d="M54 44 H84 V52 L65 74 H84 V83 H54 V75 L73 53 H54 Z" fill="#EAF4FF"/>
-  <!-- Glowing PC-98 cursor block -->
-  <rect x="92" y="44" width="16" height="39" rx="2" fill="url(#accent)"/>
-  <!-- Bottom F-key guide strip -->
-  <line x1="10" y1="98" x2="118" y2="98" stroke="#2A62A8" stroke-width="2"/>
-  <g fill="#2E8CD0">
-    <rect x="16" y="104" width="16" height="10" rx="2"/>
-    <rect x="36" y="104" width="16" height="10" rx="2"/>
-    <rect x="56" y="104" width="16" height="10" rx="2"/>
-    <rect x="76" y="104" width="16" height="10" rx="2"/>
-    <rect x="96" y="104" width="16" height="10" rx="2"/>
+  <!-- Soft drop shadow under the macOS-style tile -->
+  <rect x="12.5" y="12.5" width="103" height="103" rx="23" transform="translate(0 1.5)" fill="#000000" opacity="0.3"/>
+  <rect x="12.5" y="12.5" width="103" height="103" rx="23" fill="url(#bg)"/>
+  <g clip-path="url(#tile)">
+    <!-- Top status bar -->
+    <rect x="0" y="0" width="128" height="36" fill="#163E82"/>
+    <rect x="0" y="35" width="128" height="2" fill="#40D2FF"/>
+    <!-- Window buttons -->
+    <circle cx="26" cy="25" r="3" fill="#FF5F57"/>
+    <circle cx="35" cy="25" r="3" fill="#FEBC2E"/>
+    <circle cx="44" cy="25" r="3" fill="#28C840"/>
+    <rect x="53" y="21.5" width="16" height="7" rx="1.6" fill="#40D2FF"/>
+    <rect x="82" y="23" width="22" height="4" rx="2" fill="#70E8FF" opacity="0.85"/>
+    <!-- LZ and cursor -->
+    <g transform="translate(28.7 47) scale(0.82) translate(-22 -44)">
+      <path d="M22 44 H32 V74 H48 V83 H22 Z" fill="#EAF4FF"/>
+      <path d="M54 44 H84 V52 L65 74 H84 V83 H54 V75 L73 53 H54 Z" fill="#EAF4FF"/>
+      <rect x="92" y="44" width="16" height="39" rx="2" fill="url(#accent)"/>
+    </g>
+    <!-- Bottom F-key guide strip -->
+    <rect x="0" y="88.5" width="128" height="2" fill="#2A62A8"/>
+    <g fill="#2E8CD0">
+      <rect x="23" y="97" width="14" height="8" rx="1.8"/>
+      <rect x="40" y="97" width="14" height="8" rx="1.8"/>
+      <rect x="57" y="97" width="14" height="8" rx="1.8"/>
+    </g>
   </g>
+  <rect x="13.75" y="13.75" width="100.5" height="100.5" rx="21.75" fill="none" stroke="#40D2FF" stroke-width="2.5"/>
+  <!-- Command key badge -->
+  <circle cx="96" cy="102" r="17" fill="#EAF4FF" stroke="#081838" stroke-width="2.5"/>
+  <path d="M91.8 97.8 V106.2 V109.5 A3.3 3.3 0 1 1 88.5 106.2 H103.5 A3.3 3.3 0 1 1 100.2 109.5 V94.5 A3.3 3.3 0 1 1 103.5 97.8 H88.5 A3.3 3.3 0 1 1 91.8 94.5 Z" fill="none" stroke="#0E2A5C" stroke-width="2.4"/>
 </svg>
