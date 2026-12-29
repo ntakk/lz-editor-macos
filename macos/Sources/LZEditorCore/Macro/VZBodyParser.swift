@@ -16,6 +16,12 @@ struct VZBodyParser {
     var pos = 0
     private var depth = 0
 
+    init(src: [Unicode.Scalar], tokens: [VZToken], pos: Int = 0) {
+        self.src = src
+        self.tokens = tokens
+        self.pos = pos
+    }
+
     static func parse(_ src: [Unicode.Scalar], lexer: VZLexer? = nil) throws -> [VZStmt] {
         var lexer = lexer ?? VZLexer(src)
         let tokens = try lexer.tokenize()
