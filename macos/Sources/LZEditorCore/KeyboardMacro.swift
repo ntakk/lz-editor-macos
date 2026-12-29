@@ -107,3 +107,12 @@ public final class KeyboardMacroRecorder {
         return macro
     }
 }
+
+extension EditOperation {
+    public var changesText: Bool {
+        switch self {
+        case .move, .rect, .selectAll, .copy: return false
+        default: return true
+        }
+    }
+}

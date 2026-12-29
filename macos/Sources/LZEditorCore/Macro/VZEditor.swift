@@ -17,6 +17,7 @@ public final class VZEditor {
     public var blockMode: Int16 = 0
     public var specialMR: Int16?
     public var tabWidth: Int16 = 4
+    public var readOnly = false
     public var viewportTop = 0
     public var windowCols = 80
     public var windowRows = 25
@@ -95,6 +96,7 @@ public final class VZEditor {
         case "ei": return autoIndent ? 1 : 0
         case "ek": return pasteAdvances ? 1 : 0
         case "ht": return tabWidth
+        case "ro": return readOnly ? 1 : 0
         default: return nil
         }
     }
@@ -115,6 +117,7 @@ public final class VZEditor {
         case "ei": autoIndent = v != 0
         case "ek": pasteAdvances = v != 0
         case "ht": tabWidth = min(32, max(1, v))
+        case "ro": readOnly = v != 0
         default: return false
         }
         return true
@@ -165,6 +168,7 @@ public final class VZEditor {
         let col = cursorColumn
         let target = viewportTop + min(row, 4096)
         if b.lines.count <= target {
+            guard !readOnly else { place(b.lines.count - 1, 0); locateX(col); return }
             touch()
             b.insertLines([String](repeating: "", count: target - b.lines.count + 1), at: b.lines.count)
         }
@@ -203,6 +207,7 @@ public final class VZEditor {
     }
 
     func output(_ c: VZChar) {
+        guard !readOnly else { return }
         touch()
         if c == "\r" || c == "\n" { newline(); return }
         let b = buffer
@@ -224,7 +229,7 @@ public final class VZEditor {
     }
 
     func output(_ text: String) {
-        guard !text.isEmpty else { return }
+        guard !text.isEmpty, !readOnly else { return }
         touch()
         if insertMode == 0 {
             buffer.insertText(text)
@@ -246,9 +251,12 @@ public final class VZEditor {
         ensureVisible()
     }
 
+    private static let mutating: Set<Int> = [4, 14, 15, 16, 17, 18, 19, 20, 21, 25, 47, 48, 50, 53]
+
     public func execute(_ cmd: VZCommand) -> Int16 {
         let n = cmd.number
         if let r = hostCommand?(n) { return r }
+        if readOnly && Self.mutating.contains(n) { return 1 }
         touch()
         let b = buffer
         var r: Int16 = 0
@@ -353,7 +361,7 @@ public final class VZEditor {
         case 44: if (1...4).contains(a) { marks[a] = b.cursor } else { r = 1 }
         case 45: place(max(1, a) - 1, 0)
         case 51: if a == 0 { yanks = [] }
-        case 68:
+        case 68 where !readOnly:
             let x = cursorColumn
             if a > x { b.insertText(String(repeating: " ", count: min(a - x, 4096))); blockMode = 0 }
         default: break

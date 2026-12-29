@@ -52,6 +52,7 @@ final class RootView: NSView {
         if let eventMonitor {
             NSEvent.removeMonitor(eventMonitor)
         }
+        if let flagsMonitor { NSEvent.removeMonitor(flagsMonitor) }
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -274,9 +275,18 @@ final class RootView: NSView {
                 statusBar.subviews.last?.toolTip = "⌘. でマクロを中断"
                 messageX += 76
             }
+            if model.readOnly {
+                addLabel("RO", to: statusBar, frame: NSRect(x: messageX, y: 6, width: 24, height: 18), font: font,
+                         color: Theme.statusBadgeFg, bg: Theme.statusBadgeViewBg)
+                statusBar.subviews.last?.identifier = NSUserInterfaceItemIdentifier("roBadge")
+                statusBar.subviews.last?.toolTip = "読み取り専用"
+                messageX += 30
+            }
             if model.prefix != .none {
-                addLabel(model.prefix == .ctrlQ ? "^Q-" : "^K-", to: statusBar, frame: NSRect(x: messageX, y: 6, width: 34, height: 18), font: font, color: Theme.statusBadgeFg, bg: Theme.textAmber)
-                messageX += 40
+                let label = model.prefix == .ctrlQ ? "^Q-" : model.prefix == .ctrlK ? "^K-" : "ESC-"
+                let w: CGFloat = model.prefix == .escape ? 42 : 34
+                addLabel(label, to: statusBar, frame: NSRect(x: messageX, y: 6, width: w, height: 18), font: font, color: Theme.statusBadgeFg, bg: Theme.textAmber)
+                messageX += w + 6
             }
             let rightReserve: CGFloat = 368
             addLabel(
@@ -381,7 +391,16 @@ final class RootView: NSView {
         fkeyBar.wantsLayer = true
         fkeyBar.layer?.backgroundColor = Theme.fkeyBarBg.cgColor
         let keys: [(String, String, () -> Void)]
-        if model.mode == .editor {
+        if let labels = model.functionKeyLabels(shift: shiftHeld) {
+            let shift = shiftHeld && model.vz.functionKeys?.shifted.isEmpty == false
+            keys = labels.enumerated().map { i, label in
+                ("F\(i + 1)", label, { [weak self] in
+                    let spec = (shift ? "\\" : "") + String(format: "[F%02d]", i + 1)
+                    guard let m = self?.model else { return }
+                    if !m.triggerVZKey(spec) { m.statusMessage = "\(spec) は割り当てられていません"; m.notify() }
+                })
+            }
+        } else if model.mode == .editor {
             let view = model.isMarkdownView()
             keys = [
                 ("F1", "ヘルプ", { [weak self] in self?.model.executeEditorAction(.toggleHelp) }),
@@ -418,8 +437,14 @@ final class RootView: NSView {
             let btn = FKeyButton(frame: NSRect(x: x, y: 4, width: btnW, height: 26))
             btn.fkey = key.0
             btn.label = key.1
-            btn.badge = model.mode == .filer ? Theme.fkeyNumFilerBg : Theme.fkeyNumBg
-            btn.onClick = key.2
+            btn.badge = model.mode == .filer || (shiftHeld && model.functionKeyLabels(shift: true) != nil) ? Theme.fkeyNumFilerBg : Theme.fkeyNumBg
+            if model.mode == .editor, !model.isMarkdownView(), model.vz.functionKeys == nil {
+                let spec = String(format: "[F%02d]", i + 1)
+                let fallback = key.2
+                btn.onClick = { [weak self] in if self?.model.triggerVZKey(spec) != true { fallback() } }
+            } else {
+                btn.onClick = key.2
+            }
             fkeyBar.addSubview(btn)
             x += btnW + gap
         }
@@ -436,7 +461,23 @@ final class RootView: NSView {
         parent.addSubview(label)
     }
 
+    private var shiftHeld = false
+    private var flagsMonitor: Any?
+
+    func setShiftHeld(_ held: Bool) {
+        guard held != shiftHeld else { return }
+        shiftHeld = held
+        if model.vz.functionKeys?.shifted.isEmpty == false, model.mode == .editor {
+            fkeyBar.subviews.forEach { $0.removeFromSuperview() }
+            drawFKeyBar()
+        }
+    }
+
     private func installEventMonitor() {
+        flagsMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
+            if let self, self.window?.isKeyWindow == true { self.setShiftHeld(event.modifierFlags.contains(.shift)) }
+            return event
+        }
         eventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self, self.window?.isKeyWindow == true, self.window?.attachedSheet == nil else { return event }
             let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
@@ -582,6 +623,13 @@ final class RootView: NSView {
             return true
         }
 
+        if !inView, !flags.contains(.command), let f = functionKey(event), model.prefix == .none,
+           !model.macros.isRecording, model.vz.functionKeys != nil {
+            model.statusMessage = "F\(f) は割り当てられていません"
+            model.notify()
+            return true
+        }
+
         if let f = functionKey(event) {
             let action: EditorAction?
             switch f {
@@ -603,6 +651,12 @@ final class RootView: NSView {
             }
         }
 
+        if event.keyCode == 53 && model.prefix == .escape {
+            model.prefix = .none
+            model.enterFiler()
+            return true
+        }
+
         if event.keyCode == 53 && model.prefix != .none {
             cancelPrefix()
             return true
@@ -616,6 +670,10 @@ final class RootView: NSView {
         if event.keyCode == 53 {
             if case .help = model.overlay {
                 model.overlay = .none
+                model.notify()
+            } else if !inView && model.usesEscapePrefix {
+                model.prefix = .escape
+                model.statusMessage = "ESC コマンド待ち (もう一度 ESC でファイラー)"
                 model.notify()
             } else {
                 model.enterFiler()
@@ -692,7 +750,7 @@ final class RootView: NSView {
                 return true
             case "q":
                 model.prefix = .ctrlQ
-                model.statusMessage = "S/D行頭末 R/^C先頭末尾 F検索 A置換 P印刷 C閉 Q終了"
+                model.statusMessage = "S/D行頭末 R/^C先頭末尾 J行指定 F検索 A置換 P印刷 C閉 Q終了"
                 model.notify()
                 return true
             case "k":
@@ -795,6 +853,7 @@ final class RootView: NSView {
             case "m": model.executeMenuAction(.macroHistory)
             case "o": model.executeMenuAction(.loadDef)
             case "v": model.executeMenuAction(.vzMacros)
+            case "e": model.executeMenuAction(.exportMacro)
             default: return false
             }
             return true
@@ -838,6 +897,7 @@ final class RootView: NSView {
         case ("w", false): action = .closeBuffer
         case ("p", false): action = .print
         case ("f", false): action = .find
+        case ("l", false): action = .gotoLine
         case (",", false): action = .settings
         case ("g", false): action = .findNext
         case ("g", true): action = .findPrevious
@@ -933,6 +993,8 @@ final class RootView: NSView {
                 model.statusMessage = "ファイル先頭へ移動 (^Q^R)"
             case "p":
                 model.showPrintPicker(); return true
+            case "j":
+                if !inView { model.promptGotoLine(); return true }
             case "c":
                 model.closeCurrentBuffer(); return true
             case "q", "x":
@@ -955,6 +1017,8 @@ final class RootView: NSView {
             default:
                 model.statusMessage = "未定義の ^K コマンド: \(chars)"
             }
+        case .escape:
+            model.statusMessage = "未定義の ESC コマンド: \(chars)"
         case .none:
             break
         }
@@ -1004,7 +1068,7 @@ final class RootView: NSView {
         if handleZoom(event) { return true }
         if event.modifierFlags.contains(.command) {
             let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
-            if flags == [.command, .option] && (chars == "o" || chars == "v") {
+            if flags == [.command, .option] && ["o", "v", "e"].contains(chars) {
                 return handleCommandKey(event, chars: chars, shift: false, inView: false)
             }
             guard flags == [.command] else { return false }
@@ -1175,8 +1239,11 @@ final class FKeyButton: NSView {
         NSRect(x: 0, y: 0, width: badgeW, height: bounds.height).fill()
         let fSize = textSize(fkey, font: Theme.editorFont(size: 11.5))
         drawText(fkey, at: NSPoint(x: (badgeW - fSize.width) / 2, y: (bounds.height - fSize.height) / 2), font: Theme.editorFont(size: 11.5), color: Theme.fkeyNumFg)
-        let lSize = textSize(label, font: Theme.editorFont(size: 12))
-        drawText(label, at: NSPoint(x: badgeW + (bounds.width - badgeW - lSize.width) / 2, y: (bounds.height - lSize.height) / 2), font: Theme.editorFont(size: 12), color: Theme.textWhite)
+        let font = Theme.editorFont(size: 12)
+        var shown = label
+        while shown.count > 1 && textSize(shown, font: font).width > bounds.width - badgeW - 2 { shown.removeLast() }
+        let lSize = textSize(shown, font: font)
+        drawText(shown, at: NSPoint(x: badgeW + (bounds.width - badgeW - lSize.width) / 2, y: (bounds.height - lSize.height) / 2), font: font, color: Theme.textWhite)
     }
 
     override func mouseDown(with event: NSEvent) { onClick?() }

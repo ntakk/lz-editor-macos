@@ -222,3 +222,24 @@ extension TextBuffer {
         return result.data
     }
 }
+
+extension TextBuffer {
+    /// Appends this buffer's text to the end of a file, starting on a new line.
+    public func appendContent(to url: URL) throws {
+        let eol = Data(lineEnding.utf8)
+        var body = try encodedContent(replacingUnmappable: false)
+        guard !body.isEmpty else { return }
+        if body.last != 0x0A { body.append(eol) }
+        _ = try PathSecurity.fileSize(url)
+        let handle = try FileHandle(forUpdating: url)
+        defer { try? handle.close() }
+        let end = try handle.seekToEnd()
+        if end > 0 {
+            try handle.seek(toOffset: end - 1)
+            let last = try handle.read(upToCount: 1)?.first
+            try handle.seekToEnd()
+            if last != 0x0A { try handle.write(contentsOf: eol) }
+        }
+        try handle.write(contentsOf: body)
+    }
+}

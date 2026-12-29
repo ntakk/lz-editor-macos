@@ -124,7 +124,7 @@ extension AppModel {
     }
 
     func replaceOne() {
-        guard mode == .editor, !isMarkdownView(), !search.query.isEmpty else { return }
+        guard mode == .editor, !isMarkdownView(), !search.query.isEmpty, !rejectReadOnly() else { return }
         let buf = curBuf()
         let found = search.matches(in: buf)
         guard let i = currentMatchIndex() else {
@@ -144,7 +144,7 @@ extension AppModel {
     }
 
     func replaceAll() {
-        guard mode == .editor, !isMarkdownView(), !search.query.isEmpty else { return }
+        guard mode == .editor, !isMarkdownView(), !search.query.isEmpty, !rejectReadOnly() else { return }
         let count = search.replaceAll(in: curBuf())
         statusMessage = count == 0 ? "置換対象がありません" : "\(count)件を置換しました (⌘Z で元に戻せます)"
         needScrollToCursor = true

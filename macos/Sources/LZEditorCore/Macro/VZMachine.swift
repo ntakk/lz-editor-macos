@@ -6,6 +6,10 @@ public enum VZState: Equatable {
     case waiting(until: Date)
     case popup(menu: Int, scope: Int)
     case keyPause
+    case lineInput(String)
+    case confirm(String)
+    /// Waits while the host shows its own prompt for an editor command.
+    case hostPrompt(Int)
 }
 
 public enum VZPopupOutcome: Equatable {
@@ -33,6 +37,10 @@ public final class VZMachine {
     var macros: [VZCompiledMacro] = []
     public var definitions: [VZMacroDef] { macros.map(\.def) }
     public private(set) var menus: [VZPopupMenu] = []
+    public private(set) var commandKeys: [VZCommandKey] = []
+    public private(set) var functionKeys: VZFunctionKeys?
+    public private(set) var options: [VZOption] = []
+    private var commandLabels: [Int: String] = [:]
     private var scopeBase = 0
 
     var vars: [String: Int16] = [:]
@@ -56,6 +64,22 @@ public final class VZMachine {
 
     public func load(_ def: VZDefFile) {
         abort()
+        for k in def.commandKeys {
+            if let l = k.label { commandLabels[k.command] = l }
+            commandKeys.append(k)
+        }
+        if let f = def.functionKeys { functionKeys = f }
+        for o in def.options {
+            options.append(o)
+            switch o.name.lowercased() {
+            case "ta", "ht":
+                vars["ta"] = o.value
+                setVariable("ht", o.value)
+            case "wd", "we": setVariable("we", o.value)
+            case "dl", "dc", "dt", "de", "ei", "ro": setVariable(o.name, o.value)
+            default: vars[o.name.lowercased()] = o.value
+            }
+        }
         var maxScope = 0
         var owner = macros.count
         for var m in def.macros {
@@ -93,6 +117,34 @@ public final class VZMachine {
     }
 
     public func hasMacro(key: String) -> Bool { keyIndex(key) != nil }
+
+    public func hasMacro(keyPrefix: String) -> Bool {
+        let p = keyPrefix.uppercased()
+        return macros.contains { if case .global(let keys, _) = $0.def.kind { return keys.contains { $0.uppercased().hasPrefix(p) } }; return false }
+    }
+
+    /// Prefix keys declared by command 00 in `* C`.
+    public var prefixes: [String] { commandKeys.filter { $0.command == 0 }.flatMap(\.keys) }
+
+    /// The `* C` command bound to a key; later definitions win.
+    public func command(forKey key: String) -> Int? {
+        commandKeys.last { (1...98).contains($0.command) && $0.keys.contains { $0.caseInsensitiveCompare(key) == .orderedSame } }?.command
+    }
+
+    /// Runs one editor command, so commands that open a prompt can wait for it.
+    public func start(command: Int) {
+        abort()
+        let def = VZMacroDef(id: 0, kind: .local, body: [.command(.number(command))])
+        macros.append(VZCompiledMacro(def, owner: macros.count))
+        begin(macros.count - 1)
+    }
+
+    /// Lets the host hold execution for an interactive command it just handled.
+    public func awaitHost(_ command: Int) {
+        guard state == .running else { return }
+        editor.silent = false
+        state = .hostPrompt(command)
+    }
 
     @discardableResult
     public func start(key: String) -> Bool {
@@ -197,7 +249,7 @@ public final class VZMachine {
     private func ownerIndex(_ i: Int) -> Int { macros[i].owner >= 0 ? macros[i].owner : i }
 
     public func commandLabel(_ cmd: VZCommand) -> String {
-        cmd.label ?? String(format: "#%02d", cmd.number)
+        commandLabels[cmd.number] ?? cmd.label ?? String(format: "#%02d", cmd.number)
     }
 
     public func label(for item: VZPopupItem, scope: Int) -> String {
@@ -266,7 +318,9 @@ public final class VZMachine {
             return .stay
         case .command(let c):
             lastCommand = Int16(c.number)
-            resume(editor.execute(c))
+            resume(0)
+            let v = editor.execute(c)
+            if state == .running { setResult(v) } else { r = v; condition = v }
         case .macro(let id):
             resume(Int16(truncatingIfNeeded: i))
             condition = editor.mode
@@ -283,10 +337,26 @@ public final class VZMachine {
     /// Feeds the answer to whatever the machine is waiting for.
     public func resume(_ value: Int16) {
         switch state {
-        case .popup: setResult(value)
+        case .popup, .hostPrompt: setResult(value)
+        case .confirm: setResult(value != 0 ? 1 : 0)
         case .keyPause: setResult(VZCode.pauseKey(value))
         default: break
         }
+    }
+
+    /// Answers `&g`: stores the text at `pw` and returns its length, or -1 when cancelled.
+    public func resume(line: String?) {
+        guard case .lineInput = state else { return }
+        guard let line else { setResult(-1); return }
+        var text = String.UnicodeScalarView()
+        var used = 0
+        for c in line.unicodeScalars {
+            used += VZCode.code(of: c) < 0 ? 2 : 1
+            if used > 1000 { break }
+            text.append(c)
+        }
+        writeString(Self.pw, String(text))
+        setResult(Int16(text.count))
     }
 
     func setResult(_ v: Int16) {
@@ -305,7 +375,7 @@ public final class VZMachine {
     @discardableResult
     public func run(budget: Int = 4000, now: Date = Date()) throws -> VZState {
         switch state {
-        case .idle, .popup: return state
+        case .idle, .popup, .lineInput, .confirm, .hostPrompt: return state
         case .waiting(let until):
             guard now >= until else { return state }
             state = .running
