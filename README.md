@@ -132,6 +132,11 @@ Copy the built `LZ Editor.app` into your Applications folder in Finder to instal
 バンドルは ad-hoc 署名です。ほかの Mac へ配布する場合は、Developer ID による署名と公証が必要です。  
 The bundle is ad-hoc signed. Distribution to other Macs requires Developer ID signing and notarization.
 
+### リリース / Release
+
+`v<バージョン>` タグを push すると、GitHub Actions（`.github/workflows/release.yml`）がアプリをテスト・ビルドし、`LZ Editor.app` の zip と SHA-256 を GitHub リリースに添付します。タグは `macos/Resources/Info.plist` の `CFBundleShortVersionString` と一致させてください。同じタグのリリースがすでにある場合は、そのリリースを残したまま、未添付の zip だけを追加します。  
+Pushing a `v<version>` tag runs `.github/workflows/release.yml`, which tests and builds the app and attaches a zip of `LZ Editor.app` and its SHA-256 to the GitHub release. The tag must match `CFBundleShortVersionString` in `macos/Resources/Info.plist`. If a release for that tag already exists, the workflow keeps it and only adds the zip when it is missing.
+
 ### ファイルへのアクセス / File access
 
 アクセスできる場所がまだない状態で起動すると、ファイラーで使うフォルダの選択を求められます。メニューバーの「ファイル」>「フォルダへのアクセスを許可...」からいつでも選び直せます。  
