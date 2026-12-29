@@ -174,7 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let inSearch = rootView?.searchBar.activeField(in: window) != nil
         if (fieldEditor != nil && !inSearch) || window?.attachedSheet != nil || NSApp.modalWindow != nil { return }
         if rootView?.editorView.hasMarkedText() == true { return }
-        if case .none = model.overlay { body(model) }
+        if case .none = model.overlay, model.picker == nil { body(model) }
     }
 
     private func edit(_ standard: Selector, _ body: (AppModel) -> Void) {
@@ -207,7 +207,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func menuOpen(_ sender: Any?) { run { $0.triggerOpen() } }
     @objc func menuSave(_ sender: Any?) { run { $0.triggerSave() } }
     @objc func menuSaveAs(_ sender: Any?) { run { $0.triggerSaveAs() } }
-    @objc func menuCloseBuffer(_ sender: Any?) { run { $0.closeCurrentBuffer() } }
+    @objc func menuCloseBuffer(_ sender: Any?) {
+        if let key = NSApp.keyWindow, key !== window, window?.attachedSheet == nil {
+            key.performClose(nil)
+            return
+        }
+        run { $0.closeCurrentBuffer() }
+    }
     @objc func menuToggleFiler(_ sender: Any?) {
         run { model in
             if model.mode == .editor { model.enterFiler() } else { model.enterEditor() }
@@ -220,6 +226,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func menuPaste(_ sender: Any?) { edit(#selector(NSText.paste(_:))) { $0.menuPaste() } }
     @objc func menuSelectAll(_ sender: Any?) { edit(#selector(NSText.selectAll(_:))) { $0.menuSelectAll() } }
     @objc func menuToggleWrap(_ sender: Any?) { model?.toggleWrap() }
+    @objc func menuPreviousBuffer(_ sender: Any?) { run { $0.executeMenuAction(.previousBuffer) } }
+    @objc func menuBufferList(_ sender: Any?) { run { $0.executeMenuAction(.bufferList) } }
     @objc func menuSettings(_ sender: Any?) { model?.showSettings() }
     @objc func menuFind(_ sender: Any?) { runSearch { $0.openSearch(replace: false) } }
     @objc func menuReplace(_ sender: Any?) { runSearch { $0.openSearch(replace: true) } }
@@ -269,7 +277,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         addCommandItem(fileMenu, "ファイルを開く...", #selector(menuOpen(_:)), "o")
         addCommandItem(fileMenu, "上書き保存", #selector(menuSave(_:)), "s")
         addCommandItem(fileMenu, "名前を付けて保存...", #selector(menuSaveAs(_:)), "s", shift: true)
-        fileMenu.addItem(withTitle: "現在のバッファを閉じる", action: #selector(menuCloseBuffer(_:)), keyEquivalent: "")
+        addCommandItem(fileMenu, "現在のバッファを閉じる", #selector(menuCloseBuffer(_:)), "w")
         fileMenu.addItem(.separator())
         filerMenuItem = addShortcutItem(fileMenu, "2画面ファイラーへ切替", #selector(menuToggleFiler(_:)), function: NSF9FunctionKey)
         fileMenu.addItem(withTitle: "フォルダへのアクセスを許可...", action: #selector(menuGrantAccess(_:)), keyEquivalent: "")
@@ -300,6 +308,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         addShortcutItem(toolsMenu, "フォントサイズ縮小", #selector(menuZoomOut(_:)), control: "-")
         addShortcutItem(toolsMenu, "フォントサイズリセット", #selector(menuZoomReset(_:)), control: "0")
         addShortcutItem(toolsMenu, "次のバッファへ切替", #selector(menuNextBuffer(_:)), control: "w", editorOnly: true)
+        addShortcutItem(toolsMenu, "直前のバッファへ切替", #selector(menuPreviousBuffer(_:)), control: "\t", editorOnly: true)
+        addShortcutItem(toolsMenu, "バッファ一覧...", #selector(menuBufferList(_:)), control: "b", editorOnly: true)
         toolsMenu.addItem(withTitle: "右端で折り返す", action: #selector(menuToggleWrap(_:)), keyEquivalent: "")
         toolsItem.submenu = toolsMenu
         main.addItem(toolsItem)

@@ -12,6 +12,7 @@ final class RootView: NSView {
     let markdownView = MarkdownView()
     private let overlayView = OverlayView()
     let searchBar = SearchBarView()
+    let pickerView = ListPickerView()
     private var eventMonitor: Any?
 
     override var isFlipped: Bool { true }
@@ -26,6 +27,8 @@ final class RootView: NSView {
         markdownView.model = model
         overlayView.model = model
         searchBar.model = model
+        pickerView.model = model
+        pickerView.isHidden = true
         searchBar.isHidden = true
         overlayView.isHidden = true
         addSubview(menuBar)
@@ -37,6 +40,7 @@ final class RootView: NSView {
         addSubview(fkeyBar)
         addSubview(searchBar)
         addSubview(overlayView)
+        addSubview(pickerView)
         installEventMonitor()
     }
 
@@ -73,6 +77,7 @@ final class RootView: NSView {
         markdownView.frame = center
         fkeyBar.frame = NSRect(x: 0, y: bounds.height - fkeyH, width: bounds.width, height: fkeyH)
         overlayView.frame = bounds
+        pickerView.frame = bounds
         refreshVisibility()
     }
 
@@ -111,6 +116,9 @@ final class RootView: NSView {
         } else {
             showOverlay = true
         }
+        pickerView.isHidden = model.picker == nil
+        pickerView.frame = bounds
+        pickerView.needsDisplay = true
         overlayView.isHidden = !showOverlay
         overlayView.needsDisplay = true
         overlayView.syncField()
@@ -247,9 +255,13 @@ final class RootView: NSView {
                 statusBar.addSubview(md)
                 messageX = 332
             }
+            if model.prefix != .none {
+                addLabel(model.prefix == .ctrlQ ? "^Q-" : "^K-", to: statusBar, frame: NSRect(x: messageX, y: 6, width: 34, height: 18), font: font, color: Theme.statusBadgeFg, bg: Theme.textAmber)
+                messageX += 40
+            }
             let rightReserve: CGFloat = 326
             addLabel(
-                truncateDisplayRight(model.statusMessage, maxCols: 36),
+                truncateDisplayRight(model.statusMessage, maxCols: max(Int((bounds.width - messageX - rightReserve) / 8), 12)),
                 to: statusBar,
                 frame: NSRect(x: messageX, y: 7, width: max(bounds.width - messageX - rightReserve, 80), height: 16),
                 font: Theme.editorFont(size: 12.5),
@@ -292,22 +304,53 @@ final class RootView: NSView {
         guard model.mode == .editor, model.buffers.count >= 2 else { return }
         bufferStrip.wantsLayer = true
         bufferStrip.layer?.backgroundColor = Theme.bgTabBar.cgColor
-        addLabel("^W バッファ:", to: bufferStrip, frame: NSRect(x: 8, y: 4, width: 90, height: 16), font: Theme.editorFont(size: 12), color: Theme.textDimCyan)
-        var x: CGFloat = 100
+        let list = ChromeButton(frame: NSRect(x: 6, y: 2, width: 84, height: 20))
+        list.title = "一覧 ⌃B"
+        list.font = Theme.editorFont(size: 12)
+        list.textColor = Theme.textCyan
+        list.onClick = { [weak self] in self?.model.showBufferList() }
+        bufferStrip.addSubview(list)
+        let available = bounds.width - 100
+        let natural = model.buffers.enumerated().map { idx, slot -> CGFloat in
+            min(max(textSize(tabTitle(idx, slot), font: tabFont(slot)).width + 40, 90), 200)
+        }
+        let total = natural.reduce(0) { $0 + $1 + 4 }
+        let scale = total > available ? max(available / total, 0.35) : 1
+        var x: CGFloat = 96
         for (idx, slot) in model.buffers.enumerated() {
-            let dirty = slot.buffer.dirty ? "*" : ""
-            let view = slot.markdownView ? "[V]" : ""
-            let title = "\(idx + 1):\(slot.buffer.displayName())\(dirty)\(view)"
-            let w = min(max(textSize(title, font: Theme.editorFont(size: 12.5)).width + 12, 70), 180)
+            let w = floor(natural[idx] * scale)
+            let active = idx == model.activeBuf
             let btn = ChromeButton(frame: NSRect(x: x, y: 2, width: w, height: 20))
-            btn.title = title
-            btn.font = Theme.editorFont(size: 12.5)
-            btn.fill = idx == model.activeBuf ? Theme.bgTabActive : Theme.bgTabInactive
-            btn.textColor = idx == model.activeBuf ? Theme.textWhite : Theme.textDimCyan
+            let cols = max(Int((w - 30) / 7), 4)
+            btn.title = truncateDisplayRight(tabTitle(idx, slot), maxCols: cols)
+            btn.font = tabFont(slot)
+            btn.fill = active ? Theme.bgTabActive : Theme.bgTabInactive
+            btn.textColor = slot.buffer.dirty ? Theme.textAmber : (active ? Theme.textWhite : Theme.textDimCyan)
             btn.onClick = { [weak self] in self?.model.switchBufferTo(idx) }
+            if active {
+                btn.trailingInset = 16
+                let close = ChromeButton(frame: NSRect(x: w - 20, y: 2, width: 17, height: 16))
+                close.title = "×"
+                close.font = Theme.editorFont(size: 12)
+                close.fill = btn.fill
+                close.toolTip = "このバッファを閉じる (⌘W)"
+                close.identifier = NSUserInterfaceItemIdentifier("closeTab")
+                close.onClick = { [weak self] in self?.model.closeCurrentBuffer() }
+                btn.addSubview(close)
+            }
             bufferStrip.addSubview(btn)
             x += w + 4
         }
+    }
+
+    private func tabTitle(_ idx: Int, _ slot: BufferSlot) -> String {
+        let dirty = slot.buffer.dirty ? "*" : ""
+        let view = slot.markdownView ? "[V]" : ""
+        return "\(idx + 1):\(slot.buffer.displayName())\(dirty)\(view)"
+    }
+
+    private func tabFont(_ slot: BufferSlot) -> NSFont {
+        slot.buffer.dirty ? (NSFont(name: "Menlo-Bold", size: 12.5) ?? Theme.editorFont(size: 12.5)) : Theme.editorFont(size: 12.5)
     }
 
     private func drawFKeyBar() {
@@ -391,6 +434,10 @@ final class RootView: NSView {
             // continue
         } else {
             return handleOverlayKey(event)
+        }
+        if model.picker != nil {
+            handlePickerKey(event)
+            return true
         }
         if model.openMenu != nil && !event.modifierFlags.contains(.command) {
             return handleMenuKey(event)
@@ -511,6 +558,11 @@ final class RootView: NSView {
             }
         }
 
+        if event.keyCode == 53 && model.prefix != .none {
+            cancelPrefix()
+            return true
+        }
+
         if event.keyCode == 53 && model.searchIsVisible {
             model.closeSearch()
             return true
@@ -545,8 +597,20 @@ final class RootView: NSView {
             model.moveCursor(m, extendingSelection: false)
         }
 
+        if ctrl && !alt && event.keyCode == 48 {
+            model.prefix = .none
+            model.switchToPreviousBuffer()
+            return true
+        }
+
+        if ctrl && !alt && model.prefix != .none && !(chars == "c" && model.prefix == .ctrlQ) {
+            return handlePrefix(chars, inView: inView)
+        }
+
         if ctrl && !alt {
             switch chars {
+            case "b":
+                model.showBufferList(); return true
             case "p":
                 model.toggleMarkdownView(); return true
             case "e":
@@ -583,7 +647,7 @@ final class RootView: NSView {
                 return true
             case "q":
                 model.prefix = .ctrlQ
-                model.statusMessage = "^Q  [S:行頭 D:行末 R:先頭 C:末尾 F:検索 A:置換]"
+                model.statusMessage = "S/D行頭末 R/^C先頭末尾 F検索 A置換 C閉 Q終了"
                 model.notify()
                 return true
             case "k":
@@ -721,6 +785,7 @@ final class RootView: NSView {
         case ("s", true): action = .saveAs
         case ("n", false): action = .newBuffer
         case ("o", false): action = .openFile
+        case ("w", false): action = .closeBuffer
         case ("f", false): action = .find
         case (",", false): action = .settings
         case ("g", false): action = .findNext
@@ -774,6 +839,28 @@ final class RootView: NSView {
         return false
     }
 
+    private func cancelPrefix() {
+        model.prefix = .none
+        model.statusMessage = "キャンセルしました"
+        model.notify()
+    }
+
+    private func handlePickerKey(_ event: NSEvent) {
+        guard let picker = model.picker else { return }
+        let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        let ctrl = event.modifierFlags.contains(.control)
+        switch event.keyCode {
+        case 53: model.closePicker()
+        case 126: model.stepPicker(-1)
+        case 125: model.stepPicker(1)
+        case 36, 76: model.pick(picker.selected)
+        default:
+            if ctrl && chars == "e" { model.stepPicker(-1) }
+            else if ctrl && chars == "x" { model.stepPicker(1) }
+            else if !ctrl, let n = Int(chars), (1...9).contains(n) { model.pick(n - 1) }
+        }
+    }
+
     private func handlePrefix(_ chars: String, inView: Bool) -> Bool {
         let prefix = model.prefix
         model.prefix = .none
@@ -790,8 +877,9 @@ final class RootView: NSView {
                 if inView { model.curSlot().mdScrollY = 0 } else { model.curBuf().move(.docStart, extendingSelection: false); model.needScrollToCursor = true }
                 model.statusMessage = "ファイル先頭へ移動 (^Q^R)"
             case "c":
-                if inView { model.curSlot().mdScrollY = 1_000_000 } else { model.curBuf().move(.docEnd, extendingSelection: false); model.needScrollToCursor = true }
-                model.statusMessage = "ファイル末尾へ移動 (^Q^C)"
+                model.closeCurrentBuffer(); return true
+            case "q", "x":
+                model.requestQuit(); return true
             case "f":
                 if !inView { model.openSearch(replace: false); return true }
             case "a":
@@ -843,7 +931,16 @@ final class RootView: NSView {
             }
         }
         if event.keyCode == 53 {
-            model.enterEditor()
+            if model.prefix != .none { cancelPrefix() } else { model.enterEditor() }
+            return true
+        }
+        if model.prefix == .ctrlQ && !event.modifierFlags.contains(.command) {
+            model.prefix = .none
+            switch chars {
+            case "c" where !ctrl: model.closeCurrentBuffer()
+            case "q", "x": model.requestQuit()
+            default: cancelPrefix()
+            }
             return true
         }
         if handleZoom(event) { return true }
@@ -858,6 +955,10 @@ final class RootView: NSView {
         }
         if ctrl && !alt {
             switch chars {
+            case "q":
+                model.prefix = .ctrlQ
+                model.statusMessage = "^Q- [C:バッファを閉じる Q/X:終了 ESC:取消]"
+                model.notify(); return true
             case "e": model.filer.activePane().moveUp(); model.notify(); return true
             case "x": model.filer.activePane().moveDown(); model.notify(); return true
             case "s": model.filer.active = .left; model.notify(); return true
@@ -932,6 +1033,7 @@ final class ChromeButton: NSView {
     var textColor = Theme.textWhite
     var onClick: (() -> Void)?
     var enabledClick = true
+    var trailingInset: CGFloat = 0
     var triggersOnMouseUp = false
     var isMenuItem = false
     var shortcut = ""
@@ -955,7 +1057,7 @@ final class ChromeButton: NSView {
             }
             return
         }
-        drawText(title, at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2), font: font, color: textColor)
+        drawText(title, at: NSPoint(x: (bounds.width - trailingInset - size.width) / 2, y: (bounds.height - size.height) / 2), font: font, color: textColor)
     }
 
     override func mouseDown(with event: NSEvent) {
