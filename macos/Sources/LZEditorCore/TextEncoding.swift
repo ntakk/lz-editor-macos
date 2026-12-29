@@ -103,7 +103,7 @@ enum ShiftJIS {
         return table
     }()
 
-    static func decode(_ raw: Data) -> (text: String, layout: ShiftJISLayout)? {
+    static func decode(_ raw: Data, lossy: Bool = false) -> (text: String, layout: ShiftJISLayout)? {
         let bytes = [UInt8](raw)
         var layout = ShiftJISLayout()
         var end = bytes.count
@@ -145,6 +145,7 @@ enum ShiftJIS {
                 i += 1
             }
         }
+        if lossy { return (String(scalars), layout) }
         if end == 0 { return nil }
         // Tolerate a few undefined vendor codes, but keep binary files out.
         if invalid > max(4, end / 200) { return nil }
