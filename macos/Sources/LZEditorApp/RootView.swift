@@ -255,6 +255,12 @@ final class RootView: NSView {
                 statusBar.addSubview(md)
                 messageX = 332
             }
+            if model.macros.isRecording {
+                addLabel("● REC", to: statusBar, frame: NSRect(x: messageX, y: 6, width: 50, height: 18), font: font,
+                         color: .white, bg: NSColor(srgbRed: 0.8, green: 0.15, blue: 0.15, alpha: 1))
+                statusBar.subviews.last?.identifier = NSUserInterfaceItemIdentifier("recBadge")
+                messageX += 56
+            }
             if model.prefix != .none {
                 addLabel(model.prefix == .ctrlQ ? "^Q-" : "^K-", to: statusBar, frame: NSRect(x: messageX, y: 6, width: 34, height: 18), font: font, color: Theme.statusBadgeFg, bg: Theme.textAmber)
                 messageX += 40
@@ -599,7 +605,7 @@ final class RootView: NSView {
         }
 
         func move(_ m: CursorMove) {
-            model.moveCursor(m, extendingSelection: false)
+            model.perform(.moving(m))
         }
 
         if ctrl && !alt && event.keyCode == 48 {
@@ -639,16 +645,16 @@ final class RootView: NSView {
             case "w":
                 model.switchBufferStep(shift ? -1 : 1); return true
             case "y":
-                if !inView { model.curBuf().deleteCurrentLine(); model.needScrollToCursor = true; model.statusMessage = "現在行を削除しました (^Y)"; model.notify() }
+                if !inView { model.perform(.deleteLine) }
                 return true
             case "g":
-                if !inView { model.curBuf().deleteCharAtCursor(); model.needScrollToCursor = true; model.notify() }
+                if !inView { model.perform(.deleteForward) }
                 return true
             case "h":
-                if !inView { model.curBuf().backspace(); model.needScrollToCursor = true; model.notify() }
+                if !inView { model.perform(.backspace) }
                 return true
             case "m":
-                if !inView { model.curBuf().insertNewline(); model.needScrollToCursor = true; model.notify() }
+                if !inView { model.perform(.newline) }
                 return true
             case "q":
                 model.prefix = .ctrlQ
@@ -667,16 +673,16 @@ final class RootView: NSView {
                 if inView { markdownView.scrollBy(-model.lineHeight * 8) } else { move(.pageUp(model.lastVisibleLines)) }
                 return true
             case "v":
-                if !inView { model.menuPaste() }
+                if !inView { model.perform(.paste) }
                 return true
             case "c":
                 if model.prefix == .ctrlQ {
                     model.prefix = .none
-                    if inView { model.curSlot().mdScrollY = 1_000_000 } else { model.curBuf().move(.docEnd, extendingSelection: false); model.needScrollToCursor = true }
+                    if inView { model.curSlot().mdScrollY = 1_000_000 } else { model.perform(.moving(.docEnd)) }
                     model.statusMessage = "ファイル末尾へ移動 (^Q^C)"
                     model.notify()
                 } else {
-                    model.menuCopy()
+                    model.perform(.copy)
                 }
                 return true
             default:
@@ -688,10 +694,7 @@ final class RootView: NSView {
             let rectMoves: [UInt16: (Int, Int)] = [126: (-1, 0), 125: (1, 0), 123: (0, -1), 124: (0, 1)]
             if shift, let (rows, cols) = rectMoves[event.keyCode],
                rows != 0 || model.curBuf().isRectSelecting {
-                model.curBuf().extendRectSelection(rows: rows, columns: cols)
-                model.needScrollToCursor = true
-                model.statusMessage = "矩形選択中 (⌥⇧+矢印で調整  ⌘C / ⌘X)"
-                model.notify()
+                model.perform(.rect(rows: rows, columns: cols))
                 return true
             }
             let m: CursorMove?
@@ -701,7 +704,7 @@ final class RootView: NSView {
             default: m = nil
             }
             if let m {
-                model.moveCursor(m, extendingSelection: shift)
+                model.perform(.move(m, extend: shift))
                 return true
             }
         }
@@ -731,14 +734,14 @@ final class RootView: NSView {
                 default: m = nil
                 }
                 if let m {
-                    model.moveCursor(m, extendingSelection: shift)
+                    model.perform(.move(m, extend: shift))
                     return true
                 }
                 switch event.keyCode {
-                case 36: model.curBuf().insertNewline(); model.needScrollToCursor = true; model.notify(); return true
-                case 51: model.curBuf().backspace(); model.needScrollToCursor = true; model.notify(); return true
-                case 117: model.curBuf().deleteCharAtCursor(); model.needScrollToCursor = true; model.notify(); return true
-                case 48: model.curBuf().insertText("\t"); model.needScrollToCursor = true; model.notify(); return true
+                case 36, 76: model.perform(.newline); return true
+                case 51: model.perform(.backspace); return true
+                case 117: model.perform(.deleteForward); return true
+                case 48: model.perform(.tab); return true
                 default: break
                 }
             }
@@ -750,8 +753,14 @@ final class RootView: NSView {
     private func handleCommandKey(_ event: NSEvent, chars: String, shift: Bool, inView: Bool) -> Bool {
         if event.modifierFlags.contains(.control) { return false }
         if event.modifierFlags.contains(.option) {
-            guard chars == "f" && !shift else { return false }
-            model.executeMenuAction(.replace)
+            guard !shift else { return false }
+            switch chars {
+            case "f": model.executeMenuAction(.replace)
+            case "r": model.executeMenuAction(.recordMacro)
+            case "p": model.executeMenuAction(.playMacro)
+            case "m": model.executeMenuAction(.macroHistory)
+            default: return false
+            }
             return true
         }
         model.prefix = .none
@@ -773,7 +782,7 @@ final class RootView: NSView {
                 if m == .docStart { model.curSlot().mdScrollY = 0; markdownView.reload() }
                 if m == .docEnd { model.curSlot().mdScrollY = 1_000_000; markdownView.reload() }
             } else {
-                model.moveCursor(m, extendingSelection: shift)
+                model.perform(.move(m, extend: shift))
             }
             return true
         }
@@ -874,13 +883,13 @@ final class RootView: NSView {
         case .ctrlQ:
             switch chars {
             case "s":
-                if !inView { model.curBuf().move(.lineStart, extendingSelection: false, layout: model.wrapLayout()); model.needScrollToCursor = true }
+                if !inView { model.perform(.moving(.lineStart)) }
                 model.statusMessage = "行頭へ移動 (^Q^S)"
             case "d":
-                if !inView { model.curBuf().move(.lineEnd, extendingSelection: false, layout: model.wrapLayout()); model.needScrollToCursor = true }
+                if !inView { model.perform(.moving(.lineEnd)) }
                 model.statusMessage = "行末へ移動 (^Q^D)"
             case "r":
-                if inView { model.curSlot().mdScrollY = 0 } else { model.curBuf().move(.docStart, extendingSelection: false); model.needScrollToCursor = true }
+                if inView { model.curSlot().mdScrollY = 0 } else { model.perform(.moving(.docStart)) }
                 model.statusMessage = "ファイル先頭へ移動 (^Q^R)"
             case "p":
                 model.showPrintPicker(); return true

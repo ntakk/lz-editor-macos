@@ -21,7 +21,7 @@ final class RectSelectionTests: XCTestCase {
         h.key(124, "", [.option, .shift])
         h.key(124, "", [.option, .shift])
         XCTAssertEqual(h.buf.rectSelection, RectSelection(lines: 0...4, columns: 0..<2))
-        h.model.menuCopy()
+        h.model.perform(.copy)
         XCTAssertEqual(NSPasteboard.general.string(forType: .string), "> \n> \n\n>\n> ")
         h.key(7, "x", .command)
         XCTAssertEqual(h.buf.lines, ["one", "two", "", "", "five"])

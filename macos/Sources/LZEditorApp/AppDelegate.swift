@@ -199,6 +199,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             item.state = model.settings.wordWrap ? .on : .off
             return true
         case #selector(menuCopy(_:)): return fieldEditor != nil || inEditor
+        case #selector(menuRecordMacro(_:)):
+            item.title = model.macros.isRecording ? "マクロ記録を終了" : "マクロ記録を開始"
+            return model.macros.isRecording || !model.isMarkdownView()
+        case #selector(menuPlayMacro(_:)), #selector(menuMacroHistory(_:)):
+            return !model.macros.isRecording && !model.macros.history.isEmpty && !model.isMarkdownView()
         default: return true
         }
     }
@@ -221,13 +226,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     }
     @objc func menuUndo(_ sender: Any?) { edit(Selector(("undo:"))) { $0.menuUndo() } }
     @objc func menuRedo(_ sender: Any?) { edit(Selector(("redo:"))) { $0.menuRedo() } }
-    @objc func menuCut(_ sender: Any?) { edit(#selector(NSText.cut(_:))) { $0.menuCut() } }
-    @objc func menuCopy(_ sender: Any?) { edit(#selector(NSText.copy(_:))) { $0.menuCopy() } }
-    @objc func menuPaste(_ sender: Any?) { edit(#selector(NSText.paste(_:))) { $0.menuPaste() } }
-    @objc func menuSelectAll(_ sender: Any?) { edit(#selector(NSText.selectAll(_:))) { $0.menuSelectAll() } }
+    @objc func menuCut(_ sender: Any?) { edit(#selector(NSText.cut(_:))) { $0.perform(.cut) } }
+    @objc func menuCopy(_ sender: Any?) { edit(#selector(NSText.copy(_:))) { $0.perform(.copy) } }
+    @objc func menuPaste(_ sender: Any?) { edit(#selector(NSText.paste(_:))) { $0.perform(.paste) } }
+    @objc func menuSelectAll(_ sender: Any?) { edit(#selector(NSText.selectAll(_:))) { $0.perform(.selectAll) } }
     @objc func menuToggleWrap(_ sender: Any?) { model?.toggleWrap() }
     @objc func menuPreviousBuffer(_ sender: Any?) { run { $0.executeMenuAction(.previousBuffer) } }
     @objc func menuPrint(_ sender: Any?) { run { $0.executeMenuAction(.print) } }
+    @objc func menuRecordMacro(_ sender: Any?) { run { $0.executeMenuAction(.recordMacro) } }
+    @objc func menuPlayMacro(_ sender: Any?) { run { $0.executeMenuAction(.playMacro) } }
+    @objc func menuMacroHistory(_ sender: Any?) { run { $0.executeMenuAction(.macroHistory) } }
     @objc func menuBufferList(_ sender: Any?) { run { $0.executeMenuAction(.bufferList) } }
     @objc func menuSettings(_ sender: Any?) { model?.showSettings() }
     @objc func menuFind(_ sender: Any?) { runSearch { $0.openSearch(replace: false) } }
@@ -314,6 +322,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         addShortcutItem(toolsMenu, "直前のバッファへ切替", #selector(menuPreviousBuffer(_:)), control: "\t", editorOnly: true)
         addShortcutItem(toolsMenu, "バッファ一覧...", #selector(menuBufferList(_:)), control: "b", editorOnly: true)
         toolsMenu.addItem(withTitle: "右端で折り返す", action: #selector(menuToggleWrap(_:)), keyEquivalent: "")
+        toolsMenu.addItem(.separator())
+        addCommandItem(toolsMenu, "マクロ記録を開始", #selector(menuRecordMacro(_:)), "r").keyEquivalentModifierMask = [.command, .option]
+        addCommandItem(toolsMenu, "マクロを再生", #selector(menuPlayMacro(_:)), "p").keyEquivalentModifierMask = [.command, .option]
+        addCommandItem(toolsMenu, "マクロ履歴...", #selector(menuMacroHistory(_:)), "m").keyEquivalentModifierMask = [.command, .option]
         toolsItem.submenu = toolsMenu
         main.addItem(toolsItem)
 

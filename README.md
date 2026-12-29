@@ -69,6 +69,10 @@
   `Command+P` または `Control+Q` → `P` で、行番号の有無を選べるソースコード印刷と、白背景の Markdown 整形印刷を使えます。  
   Print source code with optional line numbers, or formatted Markdown on a white page, with `Command+P` or `Control+Q` → `P`.
 
+- **キーボードマクロ / Keyboard macros**  
+  `Option+Command+R` で編集操作の記録を開始・終了し、`Option+Command+P` で再生します。`Option+Command+M` で直近 10 件の履歴から選んで再生できます。日本語入力は確定した文字列を記録します。  
+  Record edits with `Option+Command+R`, replay them with `Option+Command+P`, and pick from the last 10 recordings with `Option+Command+M`. IME input is recorded once committed.
+
 - **セキュリティ / Security**  
   App Sandbox と Hardened Runtime を有効にしています。ファイルへのアクセスは、ユーザーが選択したファイルとフォルダに限られます。  
   Runs inside the App Sandbox with the Hardened Runtime. File access is limited to files and folders you choose.
@@ -129,6 +133,7 @@ On Mac keyboards you may need to hold `fn` (Globe) with `F1`–`F10`. This can b
 | `Command+←` / `→` (`+Shift`) | Line start / end (extend selection) | 行頭 / 行末（範囲選択） |
 | `Command+↑` / `↓` (`+Shift`) | Document top / bottom (extend selection) | ファイル先頭 / 末尾（範囲選択） |
 | `Command+P` | Print | 印刷 |
+| `Option+Command+R` / `P` / `M` | Start or stop macro recording / Replay / Macro history | マクロの記録開始・終了 / 再生 / 履歴 |
 | `Command+,` | Settings | 設定 |
 | `Command++` / `-` / `0` | Zoom font in / out / reset | フォントサイズ拡大・縮小・リセット |
 
@@ -223,6 +228,7 @@ A file passed through `--args` may be blocked by the App Sandbox. Use `open -a` 
 - [x] タブ、バッファ一覧、`^Q` での終了とバッファを閉じる操作 / Tabs, buffer list, and `^Q` close and quit
 - [x] Shift_JIS（CP932）対応 / Shift_JIS (CP932) support
 - [x] 印刷 / Printing
+- [x] キーボードマクロ / Keyboard macros
 - [ ] EUC-JP 対応 / EUC-JP support
 - [x] 設定の保存 / Saved settings
 
@@ -238,7 +244,7 @@ LZ Editor for Mac は、**Touryu Tamane** 氏が作成・公開した **LZ Edito
 - Author / 作者: [Touryu Tamane](https://github.com/TouryuTamane)
 - License / ライセンス: [MIT License](LICENSE) © 2026 Touryu Tamane
 - Base commit / ベースにしたコミット: [`adab5d2`](https://github.com/TouryuTamane/lz-editor/commit/adab5d2b9cf97fb468be8c7661bcca8fd0c246c4)
-- Referenced upstream features / 参考にした上流機能: v0.3.0–v0.8.0 (range selection, search and replace, settings, word wrap, rectangular selection, buffer switching, Shift_JIS, printing) / 範囲選択、検索・置換、設定、折り返し、矩形選択、バッファ操作、Shift_JIS、印刷
+- Referenced upstream features / 参考にした上流機能: v0.3.0–v0.8.0 (range selection, search and replace, settings, word wrap, rectangular selection, buffer switching, Shift_JIS, printing, keyboard macros) / 範囲選択、検索・置換、設定、折り返し、矩形選択、バッファ操作、Shift_JIS、印刷、キーボードマクロ
 
 Thank you, Touryu Tamane, for releasing LZ Editor as open source. The diamond cursor, the 2-pane filer, and the PC-98 aesthetic come from the original project and have been reimplemented here in Swift for macOS.  
 Touryu Tamane 氏が LZ Editor をオープンソースとして公開してくださったことに感謝します。ダイヤモンドカーソル、2画面ファイラー、PC-98 風のデザインはオリジナルの成果であり、このプロジェクトではそれらを macOS 向けに Swift で再実装しています。

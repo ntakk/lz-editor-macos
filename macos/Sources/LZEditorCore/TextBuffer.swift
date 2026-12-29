@@ -493,7 +493,22 @@ public final class TextBuffer {
         UndoSnapshot(lines: lines, cursorLine: cursorLine, cursorCol: cursorCol, dirty: dirty)
     }
 
+    private var groupsUndo = false
+    private var groupedSnapshotTaken = false
+
+    /// Folds every edit made in `body` into a single undo step.
+    public func withGroupedUndo(_ body: () -> Void) {
+        groupsUndo = true
+        groupedSnapshotTaken = false
+        body()
+        groupsUndo = false
+    }
+
     private func pushUndoSnapshot() {
+        if groupsUndo {
+            if groupedSnapshotTaken { return }
+            groupedSnapshotTaken = true
+        }
         if undoStack.count >= maxUndoHistory {
             undoStack.removeFirst()
         }
