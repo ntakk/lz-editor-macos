@@ -1,0 +1,194 @@
+import AppKit
+import LZEditorCore
+
+final class OverlayView: NSView, NSTextFieldDelegate {
+    weak var model: AppModel?
+    private let panel = NSView()
+    private let titleLabel = NSTextField(labelWithString: "")
+    private let bodyLabel = NSTextField(wrappingLabelWithString: "")
+    private let input = NSTextField()
+    private let okButton = NSButton(title: "OK", target: nil, action: nil)
+    private let cancelButton = NSButton(title: "キャンセル", target: nil, action: nil)
+
+    override var isFlipped: Bool { true }
+
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+        layer?.backgroundColor = NSColor.black.withAlphaComponent(0.35).cgColor
+        panel.wantsLayer = true
+        panel.layer?.backgroundColor = Theme.statusBg.cgColor
+        panel.layer?.borderColor = Theme.textCyan.cgColor
+        panel.layer?.borderWidth = 1.5
+        titleLabel.font = Theme.uiFont(size: 15, bold: true)
+        titleLabel.textColor = Theme.textCyan
+        titleLabel.drawsBackground = false
+        bodyLabel.font = Theme.uiFont(size: 13)
+        bodyLabel.textColor = Theme.textWhite
+        bodyLabel.drawsBackground = false
+        input.font = Theme.editorFont(size: 14)
+        input.delegate = self
+        okButton.target = self
+        okButton.action = #selector(okClicked)
+        cancelButton.target = self
+        cancelButton.action = #selector(cancelClicked)
+        addSubview(panel)
+        panel.addSubview(titleLabel)
+        panel.addSubview(bodyLabel)
+        panel.addSubview(input)
+        panel.addSubview(okButton)
+        panel.addSubview(cancelButton)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layout() {
+        super.layout()
+        let w: CGFloat = 460
+        let h: CGFloat = 220
+        panel.frame = NSRect(x: (bounds.width - w) / 2, y: (bounds.height - h) / 2, width: w, height: h)
+        titleLabel.frame = NSRect(x: 16, y: 14, width: w - 32, height: 22)
+        bodyLabel.frame = NSRect(x: 16, y: 42, width: w - 32, height: 90)
+        input.frame = NSRect(x: 16, y: 132, width: w - 32, height: 24)
+        okButton.frame = NSRect(x: w - 220, y: 172, width: 96, height: 28)
+        cancelButton.frame = NSRect(x: w - 116, y: 172, width: 100, height: 28)
+    }
+
+    func syncField() {
+        guard let model else { return }
+        switch model.overlay {
+        case .none:
+            isHidden = true
+            return
+        case .help:
+            titleLabel.stringValue = model.mode == .editor ? "LZ Editor - キーバインド (F1 / ESC で閉じる)" : "LZ Filer - 操作 (F1 / ESC で閉じる)"
+            bodyLabel.stringValue = helpText(model)
+            input.isHidden = true
+            okButton.title = "閉じる"
+            cancelButton.isHidden = true
+        case .about:
+            titleLabel.stringValue = "LZ Editor について"
+            bodyLabel.stringValue = """
+            Version \(Theme.appVersion)
+            Swift + AppKit 製のネイティブ GUI VZ Editor クローン & 2画面ファイラー
+            MIT License © 2026 Touryu Tamane
+            \(Theme.appRepoURL)
+            """
+            input.isHidden = true
+            okButton.title = "閉じる"
+            cancelButton.isHidden = true
+        case .rename(_, let name):
+            titleLabel.stringValue = "リネーム (F2)"
+            bodyLabel.stringValue = "新しい名前を入力してください"
+            input.isHidden = false
+            input.stringValue = model.overlayInput.isEmpty ? name : model.overlayInput
+            okButton.title = "変更"
+            cancelButton.isHidden = false
+            window?.makeFirstResponder(input)
+        case .newFile:
+            titleLabel.stringValue = "新規ファイル作成 (F3)"
+            bodyLabel.stringValue = "新しいファイル名を入力 (例: memo.txt)"
+            input.isHidden = false
+            input.stringValue = model.overlayInput
+            okButton.title = "作成して開く"
+            cancelButton.isHidden = false
+            window?.makeFirstResponder(input)
+        case .newDir:
+            titleLabel.stringValue = "新規フォルダ作成 (F7)"
+            bodyLabel.stringValue = "新しいフォルダ名を入力"
+            input.isHidden = false
+            input.stringValue = model.overlayInput
+            okButton.title = "作成"
+            cancelButton.isHidden = false
+            window?.makeFirstResponder(input)
+        case .confirmCopyOrMove(let isMove, let targets, let dst):
+            let op = isMove ? "移動" : "コピー"
+            titleLabel.stringValue = "ファイル\(op)確認"
+            bodyLabel.stringValue = "\(targets.count)件を反対側ペインへ\(op)しますか？\n宛先: \(dst.path)\n" + targets.prefix(6).map { "  - \($0.name)" }.joined(separator: "\n")
+            input.isHidden = true
+            okButton.title = "実行"
+            cancelButton.isHidden = false
+        case .confirmDelete(let targets):
+            titleLabel.stringValue = "削除確認 (F6)"
+            bodyLabel.stringValue = "以下の \(targets.count)件 を完全に削除します。よろしいですか？\n" + targets.prefix(6).map { "  - \($0.isDir ? "[DIR] " : "")\($0.name)" }.joined(separator: "\n")
+            input.isHidden = true
+            okButton.title = "削除実行"
+            cancelButton.isHidden = false
+        case .confirmCloseBuffer(_, let name):
+            titleLabel.stringValue = "バッファを閉じる確認"
+            bodyLabel.stringValue = "「\(name)」には未保存の変更があります。保存せず閉じますか？"
+            input.isHidden = true
+            okButton.title = "保存せず閉じる"
+            cancelButton.isHidden = false
+        case .confirmQuit:
+            titleLabel.stringValue = "終了確認"
+            bodyLabel.stringValue = "未保存の変更があるバッファがあります。終了しますか？"
+            input.isHidden = true
+            okButton.title = "保存せず終了"
+            cancelButton.isHidden = false
+        case .grantAccess:
+            titleLabel.stringValue = "フォルダへのアクセス許可"
+            bodyLabel.stringValue = "App Sandbox のため、2画面ファイラーでフォルダを閲覧するには許可が必要です。ホームフォルダなどを選んでください。"
+            input.isHidden = true
+            okButton.title = "フォルダを選ぶ"
+            cancelButton.isHidden = false
+        }
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    func controlTextDidChange(_ obj: Notification) {
+        model?.overlayInput = input.stringValue
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        if commandSelector == #selector(insertNewline(_:)) {
+            okClicked()
+            return true
+        }
+        if commandSelector == #selector(cancelOperation(_:)) {
+            cancelClicked()
+            return true
+        }
+        return false
+    }
+
+    @objc private func okClicked() {
+        guard let model else { return }
+        switch model.overlay {
+        case .help, .about:
+            model.cancelOverlay()
+        case .rename, .newFile, .newDir:
+            model.overlayInput = input.stringValue
+            model.submitOverlayInput()
+        default:
+            model.confirmOverlayYes()
+        }
+    }
+
+    @objc private func cancelClicked() {
+        model?.cancelOverlay()
+    }
+
+    private func helpText(_ model: AppModel) -> String {
+        if model.mode == .editor {
+            return """
+            Ctrl+E/S/D/X  ダイヤモンドカーソル
+            Ctrl+A / Ctrl+F  単語移動
+            Ctrl+Q+S / Ctrl+Q+D  行頭・行末
+            Ctrl+Y  行削除    Ctrl+W  バッファ切替
+            Ctrl+P / Alt+P  Markdown 切替
+            ESC / F9  2画面ファイラー    F10  保存
+            """
+        }
+        return """
+        Ctrl+E/X  ファイルカーソル    Tab  左右切替
+        Enter  開く    Space  マーク
+        F2/F3/F7  リネーム/新規/フォルダ
+        F4/F5/F6  コピー/移動/削除
+        ESC / F9  エディタへ    F10  終了
+        """
+    }
+}

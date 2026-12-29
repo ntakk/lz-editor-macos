@@ -223,6 +223,23 @@ The bundle is ad-hoc signed (`codesign -s -`). Double-clicking `LZ Editor.app` i
 - Japanese IME (inline conversion and candidate window placement) has been verified on a real macOS machine (2026-11-24).  
   日本語 IME（変換中の文字と候補ウィンドウの位置）は macOS 実機で動作確認済み（2026-11-24）。
 
+### Native Swift / AppKit (`macos-native` branch)
+
+The `macos-native` branch keeps the Rust sources and adds a native macOS app under `macos/`, written in Swift + AppKit. Keybindings, VZ diamond cursor, ESC 2-pane filer, Markdown view, and the PC-98 look are preserved.  
+`macos-native` ブランチでは Rust のソースを残したまま、`macos/` に Swift + AppKit のネイティブアプリを追加しています。キーバインド、ダイヤモンドカーソル、ESC の2画面ファイラー、Markdown ビュー、PC-98 風の見た目は現行どおりです。
+
+```bash
+git checkout macos-native
+cd macos
+swift test
+./scripts/build-app.sh
+open -a "../target/macos-native-app/LZ Editor.app"
+open -a "../target/macos-native-app/LZ Editor.app" examples/welcome_ja.txt
+```
+
+The native bundle enables App Sandbox, Hardened Runtime, and user-selected file access. The 2-pane filer asks for folder permission on first launch. Finder “Open With”, dropping a file on the icon, and `open -a "LZ Editor" file.txt` open the file. Markdown / About links open only for `http` and `https`.  
+ネイティブ版は App Sandbox、Hardened Runtime、ユーザーが選んだファイルへのアクセスを有効にしています。2画面ファイラーは初回起動時にフォルダ許可を求めます。Finder の「このアプリで開く」、アイコンへのドロップ、`open -a "LZ Editor" file.txt` でファイルが開きます。Markdown / About のリンクは `http` と `https` だけを開きます。
+
 ---
 
 ## Roadmap / ロードマップ

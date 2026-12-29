@@ -1,0 +1,791 @@
+import AppKit
+import LZEditorCore
+
+final class RootView: NSView {
+    let model: AppModel
+    private let menuBar = NSView()
+    private let statusBar = NSView()
+    private let bufferStrip = NSView()
+    private let fkeyBar = NSView()
+    let editorView = EditorView()
+    let filerView = FilerView()
+    let markdownView = MarkdownView()
+    private let overlayView = OverlayView()
+    private var eventMonitor: Any?
+
+    override var isFlipped: Bool { true }
+
+    init(model: AppModel) {
+        self.model = model
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.backgroundColor = Theme.bgNavy.cgColor
+        editorView.model = model
+        filerView.model = model
+        markdownView.model = model
+        overlayView.model = model
+        overlayView.isHidden = true
+        addSubview(menuBar)
+        addSubview(statusBar)
+        addSubview(bufferStrip)
+        addSubview(editorView)
+        addSubview(filerView)
+        addSubview(markdownView)
+        addSubview(fkeyBar)
+        addSubview(overlayView)
+        installEventMonitor()
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    deinit {
+        if let eventMonitor {
+            NSEvent.removeMonitor(eventMonitor)
+        }
+    }
+
+    override func layout() {
+        super.layout()
+        var y: CGFloat = 0
+        menuBar.frame = NSRect(x: 0, y: y, width: bounds.width, height: 24)
+        y += 24
+        statusBar.frame = NSRect(x: 0, y: y, width: bounds.width, height: 30)
+        y += 30
+        let showStrip = model.mode == .editor && model.buffers.count >= 2
+        bufferStrip.isHidden = !showStrip
+        if showStrip {
+            bufferStrip.frame = NSRect(x: 0, y: y, width: bounds.width, height: 24)
+            y += 24
+        }
+        let fkeyH: CGFloat = 34
+        let center = NSRect(x: 0, y: y, width: bounds.width, height: max(bounds.height - y - fkeyH, 40))
+        editorView.frame = center
+        filerView.frame = center
+        markdownView.frame = center
+        fkeyBar.frame = NSRect(x: 0, y: bounds.height - fkeyH, width: bounds.width, height: fkeyH)
+        overlayView.frame = bounds
+        refreshVisibility()
+    }
+
+    func refresh() {
+        needsLayout = true
+        needsDisplay = true
+        menuBar.needsDisplay = true
+        statusBar.needsDisplay = true
+        bufferStrip.needsDisplay = true
+        fkeyBar.needsDisplay = true
+        editorView.needsDisplay = true
+        filerView.needsDisplay = true
+        markdownView.reload()
+        refreshVisibility()
+        redrawChrome()
+        let showOverlay: Bool
+        if case .none = model.overlay {
+            showOverlay = false
+        } else {
+            showOverlay = true
+        }
+        overlayView.isHidden = !showOverlay
+        overlayView.needsDisplay = true
+        overlayView.syncField()
+    }
+
+    func focusCanvas() {
+        switch model.mode {
+        case .editor:
+            if model.isMarkdownView() {
+                window?.makeFirstResponder(markdownView)
+            } else {
+                window?.makeFirstResponder(editorView)
+            }
+        case .filer:
+            window?.makeFirstResponder(filerView)
+        }
+    }
+
+    private func refreshVisibility() {
+        editorView.isHidden = !(model.mode == .editor && !model.isMarkdownView())
+        markdownView.isHidden = !model.isMarkdownView()
+        filerView.isHidden = model.mode != .filer
+    }
+
+    private func redrawChrome() {
+        subviews.filter { $0.identifier?.rawValue == "menuPopup" }.forEach { $0.removeFromSuperview() }
+        menuBar.subviews.forEach { $0.removeFromSuperview() }
+        statusBar.subviews.forEach { $0.removeFromSuperview() }
+        bufferStrip.subviews.forEach { $0.removeFromSuperview() }
+        fkeyBar.subviews.forEach { $0.removeFromSuperview() }
+        drawMenuBar()
+        drawStatusBar()
+        drawBufferStrip()
+        drawFKeyBar()
+    }
+
+    private func drawMenuBar() {
+        menuBar.wantsLayer = true
+        menuBar.layer?.backgroundColor = Theme.menuBarBg.cgColor
+        var x: CGFloat = 8
+        for menu in TopMenu.allCases {
+            let label = menu.label
+            let font = Theme.editorFont(size: 12.5)
+            let w = textSize(label, font: font).width + 16
+            let button = ChromeButton(frame: NSRect(x: x, y: 2, width: w, height: 20))
+            button.title = label
+            button.font = font
+            button.fill = model.openMenu == menu ? Theme.menuItemHover : Theme.menuBarBg
+            button.textColor = model.openMenu == menu ? Theme.textCyan : Theme.textWhite
+            button.onClick = { [weak self] in
+                guard let self else { return }
+                if self.model.openMenu == menu {
+                    self.model.openMenu = nil
+                    self.model.notify()
+                } else {
+                    self.model.openTopMenu(menu)
+                }
+            }
+            menuBar.addSubview(button)
+            x += w + 2
+        }
+        if let open = model.openMenu {
+            let entries = model.buildMenuEntries(open)
+            let popup = NSView(frame: NSRect(x: 8, y: 24, width: 276, height: CGFloat(entries.count) * 24 + 8))
+            popup.wantsLayer = true
+            popup.layer?.backgroundColor = Theme.menuPopupBg.cgColor
+            popup.layer?.borderColor = Theme.textCyan.cgColor
+            popup.layer?.borderWidth = 1.5
+            var py: CGFloat = 4
+            for (idx, entry) in entries.enumerated() {
+                if entry.separator {
+                    py += 9
+                    continue
+                }
+                let item = ChromeButton(frame: NSRect(x: 4, y: py, width: 268, height: 24))
+                item.title = entry.shortcut.isEmpty ? entry.label : "\(entry.label)    \(entry.shortcut)"
+                item.font = Theme.editorFont(size: 12.5)
+                item.fill = idx == model.menuSelectedIdx ? Theme.menuItemHover : Theme.menuPopupBg
+                item.textColor = entry.enabled ? Theme.textWhite : Theme.menuTextDisabled
+                item.enabledClick = entry.enabled
+                item.onClick = { [weak self] in
+                    if let action = entry.action, entry.enabled {
+                        self?.model.executeMenuAction(action)
+                    }
+                }
+                popup.addSubview(item)
+                py += 24
+            }
+            popup.frame.size.height = py + 4
+            addSubview(popup, positioned: .above, relativeTo: overlayView)
+            popup.identifier = NSUserInterfaceItemIdentifier("menuPopup")
+        } else {
+            subviews.filter { $0.identifier?.rawValue == "menuPopup" }.forEach { $0.removeFromSuperview() }
+        }
+    }
+
+    private func drawStatusBar() {
+        statusBar.wantsLayer = true
+        statusBar.layer?.backgroundColor = Theme.statusBg.cgColor
+        let font = Theme.editorFont(size: 13)
+        if model.mode == .editor {
+            addLabel("LZ", to: statusBar, frame: NSRect(x: 10, y: 6, width: 28, height: 18), font: Theme.editorFont(size: 13), color: Theme.statusBadgeFg, bg: Theme.statusBadgeBg)
+            let badge = "[\(model.activeBuf + 1)/\(model.buffers.count)]"
+            let badgeBtn = ChromeButton(frame: NSRect(x: 44, y: 5, width: 52, height: 20))
+            badgeBtn.title = badge
+            badgeBtn.font = font
+            badgeBtn.fill = Theme.bgTabInactive
+            badgeBtn.textColor = model.buffers.count > 1 ? Theme.textAmber : Theme.textCyan
+            badgeBtn.onClick = { [weak self] in self?.model.switchBufferStep(1) }
+            statusBar.addSubview(badgeBtn)
+            addLabel(model.curBuf().displayName() + (model.curBuf().dirty ? " *" : ""), to: statusBar, frame: NSRect(x: 102, y: 6, width: 160, height: 18), font: Theme.editorFont(size: 14), color: Theme.textWhite)
+            var messageX: CGFloat = 268
+            if model.curBuf().isMarkdown() || model.curSlot().markdownView {
+                let md = ChromeButton(frame: NSRect(x: 268, y: 5, width: 58, height: 20))
+                md.title = model.curSlot().markdownView ? "[VIEW]" : "[EDIT]"
+                md.font = Theme.editorFont(size: 12.5)
+                md.fill = model.curSlot().markdownView ? Theme.statusBadgeViewBg : Theme.bgTabInactive
+                md.textColor = model.curSlot().markdownView ? Theme.statusBadgeFg : Theme.textCyan
+                md.onClick = { [weak self] in self?.model.toggleMarkdownView() }
+                statusBar.addSubview(md)
+                messageX = 332
+            }
+            let rightReserve: CGFloat = 280
+            addLabel(
+                truncateDisplayRight(model.statusMessage, maxCols: 36),
+                to: statusBar,
+                frame: NSRect(x: messageX, y: 7, width: max(bounds.width - messageX - rightReserve, 80), height: 16),
+                font: Theme.editorFont(size: 12.5),
+                color: model.statusMessage.contains("エラー") ? Theme.textAmber : Theme.textCyan
+            )
+            let pos = model.curSlot().markdownView
+                ? "全\(model.curBuf().lines.count)行 [VIEW]"
+                : String(format: "Ln %4d/%-4d  Col %3d", model.curBuf().displayLineNum(), model.curBuf().lines.count, model.curBuf().displayColNum())
+            addLabel(pos, to: statusBar, frame: NSRect(x: bounds.width - 200, y: 6, width: 192, height: 18), font: font, color: Theme.textCyan)
+            addFontControls(originX: bounds.width - 300)
+        } else {
+            addLabel("LZ FILER", to: statusBar, frame: NSRect(x: 10, y: 6, width: 78, height: 18), font: Theme.editorFont(size: 13), color: Theme.statusBadgeFg, bg: Theme.statusBadgeFilerBg)
+            addLabel("編集中:\(model.buffers.count)件 (\(model.curBuf().displayName()))", to: statusBar, frame: NSRect(x: 96, y: 6, width: 220, height: 18), font: font, color: Theme.textWhite)
+            addLabel(truncateDisplayRight(model.statusMessage, maxCols: 36), to: statusBar, frame: NSRect(x: 322, y: 7, width: max(bounds.width - 560, 80), height: 16), font: font, color: Theme.textCyan)
+            let side = model.filer.active == .left ? "左窓" : "右窓"
+            addLabel("\(side) [\(model.filer.activePane().sortMode.label())]", to: statusBar, frame: NSRect(x: bounds.width - 200, y: 6, width: 192, height: 18), font: font, color: Theme.textCyan)
+            addFontControls(originX: bounds.width - 300)
+        }
+    }
+
+    private func addFontControls(originX: CGFloat) {
+        let minus = ChromeButton(frame: NSRect(x: originX, y: 5, width: 22, height: 20))
+        minus.title = "-"
+        minus.onClick = { [weak self] in self?.model.zoomOutFont() }
+        let pt = ChromeButton(frame: NSRect(x: originX + 24, y: 5, width: 48, height: 20))
+        pt.title = "\(Int(model.fontSize))pt"
+        pt.onClick = { [weak self] in self?.model.resetFontSize() }
+        let plus = ChromeButton(frame: NSRect(x: originX + 74, y: 5, width: 22, height: 20))
+        plus.title = "+"
+        plus.onClick = { [weak self] in self?.model.zoomInFont() }
+        for b in [minus, pt, plus] {
+            b.font = Theme.editorFont(size: 12)
+            b.fill = Theme.bgTabInactive
+            b.textColor = Theme.textWhite
+            statusBar.addSubview(b)
+        }
+    }
+
+    private func drawBufferStrip() {
+        guard model.mode == .editor, model.buffers.count >= 2 else { return }
+        bufferStrip.wantsLayer = true
+        bufferStrip.layer?.backgroundColor = Theme.bgTabBar.cgColor
+        addLabel("^W バッファ:", to: bufferStrip, frame: NSRect(x: 8, y: 4, width: 90, height: 16), font: Theme.editorFont(size: 12), color: Theme.textDimCyan)
+        var x: CGFloat = 100
+        for (idx, slot) in model.buffers.enumerated() {
+            let dirty = slot.buffer.dirty ? "*" : ""
+            let view = slot.markdownView ? "[V]" : ""
+            let title = "\(idx + 1):\(slot.buffer.displayName())\(dirty)\(view)"
+            let w = min(max(textSize(title, font: Theme.editorFont(size: 12.5)).width + 12, 70), 180)
+            let btn = ChromeButton(frame: NSRect(x: x, y: 2, width: w, height: 20))
+            btn.title = title
+            btn.font = Theme.editorFont(size: 12.5)
+            btn.fill = idx == model.activeBuf ? Theme.bgTabActive : Theme.bgTabInactive
+            btn.textColor = idx == model.activeBuf ? Theme.textWhite : Theme.textDimCyan
+            btn.onClick = { [weak self] in self?.model.switchBufferTo(idx) }
+            bufferStrip.addSubview(btn)
+            x += w + 4
+        }
+    }
+
+    private func drawFKeyBar() {
+        fkeyBar.wantsLayer = true
+        fkeyBar.layer?.backgroundColor = Theme.fkeyBarBg.cgColor
+        let keys: [(String, String, () -> Void)]
+        if model.mode == .editor {
+            let view = model.isMarkdownView()
+            keys = [
+                ("F1", "ヘルプ", { [weak self] in self?.model.executeEditorAction(.toggleHelp) }),
+                ("F2", "新規", { [weak self] in self?.model.executeEditorAction(.newBuffer) }),
+                ("F3", "開く", { [weak self] in self?.model.executeEditorAction(.openFile) }),
+                ("F4", view ? "先頭" : "行頭", { [weak self] in self?.model.executeEditorAction(.moveLineStart) }),
+                ("F5", view ? "末尾" : "行末", { [weak self] in self?.model.executeEditorAction(.moveLineEnd) }),
+                ("F6", "行削除", { [weak self] in self?.model.executeEditorAction(.deleteLine) }),
+                ("F7", view ? "半頁上" : "単語左", { [weak self] in self?.model.executeEditorAction(.moveWordLeft) }),
+                ("F8", view ? "半頁下" : "単語右", { [weak self] in self?.model.executeEditorAction(.moveWordRight) }),
+                ("F9", "ファイラ", { [weak self] in self?.model.executeEditorAction(.switchToFiler) }),
+                ("F10", "保存", { [weak self] in self?.model.executeEditorAction(.saveFile) }),
+            ]
+        } else {
+            keys = [
+                ("F1", "ヘルプ", { [weak self] in self?.model.executeFilerAction(.toggleHelp) }),
+                ("F2", "名前変", { [weak self] in self?.model.executeFilerAction(.rename) }),
+                ("F3", "新規作成", { [weak self] in self?.model.executeFilerAction(.newFile) }),
+                ("F4", "コピー", { [weak self] in self?.model.executeFilerAction(.copy) }),
+                ("F5", "移動", { [weak self] in self?.model.executeFilerAction(.move) }),
+                ("F6", "削除", { [weak self] in self?.model.executeFilerAction(.delete) }),
+                ("F7", "フォルダ", { [weak self] in self?.model.executeFilerAction(.newDir) }),
+                ("F8", "ソート", { [weak self] in self?.model.executeFilerAction(.cycleSort) }),
+                ("F9", "編集戻", { [weak self] in self?.model.executeFilerAction(.backToEditor) }),
+                ("F10", "終了", { [weak self] in self?.model.executeFilerAction(.quit) }),
+            ]
+        }
+        let gap: CGFloat = 4
+        let blockGap: CGFloat = 18
+        let btnW = max((bounds.width - 16 - blockGap - gap * 8) / 10, 56)
+        var x: CGFloat = 8
+        for (i, key) in keys.enumerated() {
+            if i == 5 { x += blockGap - gap }
+            let btn = FKeyButton(frame: NSRect(x: x, y: 4, width: btnW, height: 26))
+            btn.fkey = key.0
+            btn.label = key.1
+            btn.badge = model.mode == .filer ? Theme.fkeyNumFilerBg : Theme.fkeyNumBg
+            btn.onClick = key.2
+            fkeyBar.addSubview(btn)
+            x += btnW + gap
+        }
+    }
+
+    private func addLabel(_ text: String, to parent: NSView, frame: NSRect, font: NSFont, color: NSColor, bg: NSColor? = nil) {
+        let label = NSTextField(labelWithString: text)
+        label.frame = frame
+        label.font = font
+        label.textColor = color
+        label.drawsBackground = bg != nil
+        label.backgroundColor = bg ?? .clear
+        label.isBezeled = false
+        parent.addSubview(label)
+    }
+
+    private func installEventMonitor() {
+        eventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self, self.window?.isKeyWindow == true else { return event }
+            if self.handleKey(event) {
+                return nil
+            }
+            return event
+        }
+    }
+
+    private func handleKey(_ event: NSEvent) -> Bool {
+        if editorView.hasMarkedText() {
+            return false
+        }
+        if case .none = model.overlay {
+            // continue
+        } else {
+            return handleOverlayKey(event)
+        }
+        if model.openMenu != nil {
+            return handleMenuKey(event)
+        }
+        switch model.mode {
+        case .editor:
+            return handleEditorKey(event)
+        case .filer:
+            return handleFilerKey(event)
+        }
+    }
+
+    private func handleOverlayKey(_ event: NSEvent) -> Bool {
+        if event.keyCode == 53 {
+            model.cancelOverlay()
+            return true
+        }
+        switch model.overlay {
+        case .confirmCopyOrMove, .confirmDelete, .confirmCloseBuffer, .confirmQuit, .grantAccess:
+            if event.keyCode == 36 || event.charactersIgnoringModifiers?.lowercased() == "y" {
+                model.confirmOverlayYes()
+                return true
+            }
+            if event.charactersIgnoringModifiers?.lowercased() == "n" {
+                model.cancelOverlay()
+                return true
+            }
+        case .about:
+            if event.keyCode == 36 {
+                model.cancelOverlay()
+                return true
+            }
+        case .help:
+            if event.keyCode == 53 {
+                model.cancelOverlay()
+                return true
+            }
+        default:
+            break
+        }
+        return false
+    }
+
+    private func handleMenuKey(_ event: NSEvent) -> Bool {
+        guard let menu = model.openMenu else { return false }
+        if event.modifierFlags.contains(.control) || event.modifierFlags.contains(.command) || event.modifierFlags.contains(.option) {
+            return false
+        }
+        switch event.keyCode {
+        case 53:
+            model.openMenu = nil
+            model.notify()
+            return true
+        case 125:
+            stepMenu(1)
+            return true
+        case 126:
+            stepMenu(-1)
+            return true
+        case 124:
+            model.openTopMenu(menu.next())
+            return true
+        case 123:
+            model.openTopMenu(menu.prev())
+            return true
+        case 36:
+            let entries = model.buildMenuEntries(menu)
+            if entries.indices.contains(model.menuSelectedIdx),
+               let action = entries[model.menuSelectedIdx].action,
+               entries[model.menuSelectedIdx].enabled {
+                model.executeMenuAction(action)
+            }
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func stepMenu(_ delta: Int) {
+        guard let menu = model.openMenu else { return }
+        let entries = model.buildMenuEntries(menu)
+        guard !entries.isEmpty else { return }
+        var idx = model.menuSelectedIdx
+        for _ in 0..<entries.count {
+            idx = (idx + delta + entries.count) % entries.count
+            if !entries[idx].separator {
+                model.menuSelectedIdx = idx
+                model.notify()
+                return
+            }
+        }
+    }
+
+    private func handleEditorKey(_ event: NSEvent) -> Bool {
+        let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        let ctrl = event.modifierFlags.contains(.control) || event.modifierFlags.contains(.command)
+        let alt = event.modifierFlags.contains(.option)
+        let shift = event.modifierFlags.contains(.shift)
+        let inView = model.isMarkdownView()
+
+        if let f = functionKey(event) {
+            let action: EditorAction?
+            switch f {
+            case 1: action = .toggleHelp
+            case 2: action = .newBuffer
+            case 3: action = .openFile
+            case 4: action = .moveLineStart
+            case 5: action = .moveLineEnd
+            case 6: action = .deleteLine
+            case 7: action = .moveWordLeft
+            case 8: action = .moveWordRight
+            case 9: action = .switchToFiler
+            case 10: action = .saveFile
+            default: action = nil
+            }
+            if let action {
+                model.executeEditorAction(action)
+                return true
+            }
+        }
+
+        if event.keyCode == 53 {
+            if case .help = model.overlay {
+                model.overlay = .none
+                model.notify()
+            } else {
+                model.enterFiler()
+            }
+            return true
+        }
+
+        if handleZoom(event) { return true }
+
+        if alt && !ctrl && chars == "p" {
+            model.toggleMarkdownView()
+            return true
+        }
+
+        if model.prefix != .none && !ctrl {
+            return handlePrefix(chars, inView: inView)
+        }
+
+        if ctrl && !alt {
+            switch chars {
+            case "p":
+                model.toggleMarkdownView(); return true
+            case "e":
+                if inView { markdownView.scrollBy(-model.lineHeight * 2.5) } else { model.curBuf().moveUp(); model.needScrollToCursor = true; model.notify() }
+                return true
+            case "s":
+                if !inView { model.curBuf().moveLeft(); model.needScrollToCursor = true; model.notify() }
+                return true
+            case "d":
+                if !inView { model.curBuf().moveRight(); model.needScrollToCursor = true; model.notify() }
+                return true
+            case "x":
+                if inView { markdownView.scrollBy(model.lineHeight * 2.5) } else { model.curBuf().moveDown(); model.needScrollToCursor = true; model.notify() }
+                return true
+            case "a":
+                if !inView { model.curBuf().moveWordLeft(); model.needScrollToCursor = true; model.notify() }
+                return true
+            case "f":
+                if !inView { model.curBuf().moveWordRight(); model.needScrollToCursor = true; model.notify() }
+                return true
+            case "w":
+                model.switchBufferStep(shift ? -1 : 1); return true
+            case "y":
+                if !inView { model.curBuf().deleteCurrentLine(); model.needScrollToCursor = true; model.statusMessage = "現在行を削除しました (^Y)"; model.notify() }
+                return true
+            case "g":
+                if !inView { model.curBuf().deleteCharAtCursor(); model.needScrollToCursor = true; model.notify() }
+                return true
+            case "h":
+                if !inView { model.curBuf().backspace(); model.needScrollToCursor = true; model.notify() }
+                return true
+            case "m":
+                if !inView { model.curBuf().insertNewline(); model.needScrollToCursor = true; model.notify() }
+                return true
+            case "q":
+                model.prefix = .ctrlQ
+                model.statusMessage = "^Q  [S:行頭  D:行末  R:先頭  C:末尾  ESC:取消]"
+                model.notify()
+                return true
+            case "k":
+                model.prefix = .ctrlK
+                model.statusMessage = "^K  [D:保存  V:MDビュー切替  Q:ファイラー  ESC:取消]"
+                model.notify()
+                return true
+            case "r":
+                if inView { markdownView.scrollBy(-model.lineHeight * 8) } else { model.curBuf().movePageUp(model.lastVisibleLines); model.needScrollToCursor = true; model.notify() }
+                return true
+            case "v":
+                if !inView { model.menuPaste() }
+                return true
+            case "c":
+                if model.prefix == .ctrlQ {
+                    model.prefix = .none
+                    if inView { model.curSlot().mdScrollY = 1_000_000 } else { model.curBuf().moveDocEnd(); model.needScrollToCursor = true }
+                    model.statusMessage = "ファイル末尾へ移動 (^Q^C)"
+                    model.notify()
+                } else {
+                    model.menuCopy()
+                }
+                return true
+            default:
+                break
+            }
+        }
+
+        if !ctrl && !alt {
+            if inView {
+                switch event.keyCode {
+                case 126: markdownView.scrollBy(-model.lineHeight * 2.5); return true
+                case 125: markdownView.scrollBy(model.lineHeight * 2.5); return true
+                case 116: markdownView.scrollBy(-model.lineHeight * 8); return true
+                case 121, 49: markdownView.scrollBy(model.lineHeight * 8); return true
+                case 115: model.curSlot().mdScrollY = 0; markdownView.reload(); return true
+                case 119: model.curSlot().mdScrollY = 1_000_000; markdownView.reload(); return true
+                default: break
+                }
+            } else {
+                switch event.keyCode {
+                case 126: model.curBuf().moveUp(); model.needScrollToCursor = true; model.notify(); return true
+                case 125: model.curBuf().moveDown(); model.needScrollToCursor = true; model.notify(); return true
+                case 123: model.curBuf().moveLeft(); model.needScrollToCursor = true; model.notify(); return true
+                case 124: model.curBuf().moveRight(); model.needScrollToCursor = true; model.notify(); return true
+                case 115: model.curBuf().moveLineStart(); model.needScrollToCursor = true; model.notify(); return true
+                case 119: model.curBuf().moveLineEnd(); model.needScrollToCursor = true; model.notify(); return true
+                case 116: model.curBuf().movePageUp(model.lastVisibleLines); model.needScrollToCursor = true; model.notify(); return true
+                case 121: model.curBuf().movePageDown(model.lastVisibleLines); model.needScrollToCursor = true; model.notify(); return true
+                case 36: model.curBuf().insertNewline(); model.needScrollToCursor = true; model.notify(); return true
+                case 51: model.curBuf().backspace(); model.needScrollToCursor = true; model.notify(); return true
+                case 117: model.curBuf().deleteCharAtCursor(); model.needScrollToCursor = true; model.notify(); return true
+                case 48: model.curBuf().insertText("\t"); model.needScrollToCursor = true; model.notify(); return true
+                default: break
+                }
+            }
+        }
+        return false
+    }
+
+    private func handlePrefix(_ chars: String, inView: Bool) -> Bool {
+        let prefix = model.prefix
+        model.prefix = .none
+        switch prefix {
+        case .ctrlQ:
+            switch chars {
+            case "s":
+                if !inView { model.curBuf().moveLineStart(); model.needScrollToCursor = true }
+                model.statusMessage = "行頭へ移動 (^Q^S)"
+            case "d":
+                if !inView { model.curBuf().moveLineEnd(); model.needScrollToCursor = true }
+                model.statusMessage = "行末へ移動 (^Q^D)"
+            case "r":
+                if inView { model.curSlot().mdScrollY = 0 } else { model.curBuf().moveDocStart(); model.needScrollToCursor = true }
+                model.statusMessage = "ファイル先頭へ移動 (^Q^R)"
+            case "c":
+                if inView { model.curSlot().mdScrollY = 1_000_000 } else { model.curBuf().moveDocEnd(); model.needScrollToCursor = true }
+                model.statusMessage = "ファイル末尾へ移動 (^Q^C)"
+            default:
+                model.statusMessage = "未定義の ^Q コマンド: \(chars)"
+            }
+        case .ctrlK:
+            switch chars {
+            case "d":
+                model.triggerSave(); return true
+            case "v":
+                model.toggleMarkdownView(); return true
+            case "q":
+                model.enterFiler(); return true
+            default:
+                model.statusMessage = "未定義の ^K コマンド: \(chars)"
+            }
+        case .none:
+            break
+        }
+        model.notify()
+        return true
+    }
+
+    private func handleFilerKey(_ event: NSEvent) -> Bool {
+        let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        let ctrl = event.modifierFlags.contains(.control) || event.modifierFlags.contains(.command)
+        let alt = event.modifierFlags.contains(.option)
+
+        if let f = functionKey(event) {
+            let action: FilerAction?
+            switch f {
+            case 1: action = .toggleHelp
+            case 2: action = .rename
+            case 3: action = .newFile
+            case 4: action = .copy
+            case 5: action = .move
+            case 6: action = .delete
+            case 7: action = .newDir
+            case 8: action = .cycleSort
+            case 9: action = .backToEditor
+            case 10: action = .quit
+            default: action = nil
+            }
+            if let action {
+                model.executeFilerAction(action)
+                return true
+            }
+        }
+        if event.keyCode == 53 {
+            model.enterEditor()
+            return true
+        }
+        if handleZoom(event) { return true }
+        if ctrl && !alt {
+            switch chars {
+            case "e": model.filer.activePane().moveUp(); model.notify(); return true
+            case "x": model.filer.activePane().moveDown(); model.notify(); return true
+            case "s": model.filer.active = .left; model.notify(); return true
+            case "d": model.filer.active = .right; model.notify(); return true
+            case "h":
+                do { try model.filer.activePane().goParent() } catch { model.statusMessage = "移動エラー: \(error.localizedDescription)" }
+                model.notify(); return true
+            case "m": model.filerOpenSelected(); return true
+            case "r": model.filer.activePane().movePageUp(model.lastFilerVisibleRows); model.notify(); return true
+            default: break
+            }
+        }
+        if !ctrl && !alt {
+            switch event.keyCode {
+            case 48: model.filer.active = model.filer.active.toggled(); model.notify(); return true
+            case 123: model.filer.active = .left; model.notify(); return true
+            case 124: model.filer.active = .right; model.notify(); return true
+            case 126: model.filer.activePane().moveUp(); model.notify(); return true
+            case 125: model.filer.activePane().moveDown(); model.notify(); return true
+            case 116: model.filer.activePane().movePageUp(model.lastFilerVisibleRows); model.notify(); return true
+            case 121: model.filer.activePane().movePageDown(model.lastFilerVisibleRows); model.notify(); return true
+            case 115: model.filer.activePane().moveTop(); model.notify(); return true
+            case 119: model.filer.activePane().moveBottom(); model.notify(); return true
+            case 49: model.filer.activePane().toggleMarkAndAdvance(); model.notify(); return true
+            case 51:
+                do { try model.filer.activePane().goParent() } catch { model.statusMessage = "移動エラー: \(error.localizedDescription)" }
+                model.notify(); return true
+            case 36: model.filerOpenSelected(); return true
+            default: break
+            }
+        }
+        return false
+    }
+
+    private func handleZoom(_ event: NSEvent) -> Bool {
+        let ctrl = event.modifierFlags.contains(.control) || event.modifierFlags.contains(.command)
+        guard ctrl, !event.modifierFlags.contains(.option) else { return false }
+        let chars = event.charactersIgnoringModifiers ?? ""
+        if chars == "+" || chars == "=" || (chars == ";" && event.modifierFlags.contains(.shift)) {
+            model.zoomInFont(); return true
+        }
+        if chars == "-" { model.zoomOutFont(); return true }
+        if chars == "0" { model.resetFontSize(); return true }
+        return false
+    }
+
+    private func functionKey(_ event: NSEvent) -> Int? {
+        switch event.keyCode {
+        case 122: return 1
+        case 120: return 2
+        case 99: return 3
+        case 118: return 4
+        case 96: return 5
+        case 97: return 6
+        case 98: return 7
+        case 100: return 8
+        case 101: return 9
+        case 109: return 10
+        default: return nil
+        }
+    }
+}
+
+final class ChromeButton: NSView {
+    var title = ""
+    var font = Theme.editorFont(size: 12)
+    var fill = Theme.bgTabInactive
+    var textColor = Theme.textWhite
+    var onClick: (() -> Void)?
+    var enabledClick = true
+    private var hovering = false
+
+    override var isFlipped: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        (hovering ? Theme.fkeyBtnHover : fill).setFill()
+        bounds.fill()
+        Theme.borderBlue.setStroke()
+        bounds.frame()
+        let size = textSize(title, font: font)
+        drawText(title, at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2), font: font, color: textColor)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        if enabledClick { onClick?() }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach { removeTrackingArea($0) }
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow], owner: self, userInfo: nil))
+    }
+
+    override func mouseEntered(with event: NSEvent) { hovering = true; needsDisplay = true }
+    override func mouseExited(with event: NSEvent) { hovering = false; needsDisplay = true }
+}
+
+final class FKeyButton: NSView {
+    var fkey = ""
+    var label = ""
+    var badge = Theme.fkeyNumBg
+    var onClick: (() -> Void)?
+    private var hovering = false
+    override var isFlipped: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        (hovering ? Theme.fkeyBtnHover : Theme.fkeyBtnBg).setFill()
+        bounds.fill()
+        Theme.borderBlue.setStroke()
+        bounds.frame()
+        let badgeW = min(max(bounds.width * 0.34, 24), 34)
+        badge.setFill()
+        NSRect(x: 0, y: 0, width: badgeW, height: bounds.height).fill()
+        let fSize = textSize(fkey, font: Theme.editorFont(size: 11.5))
+        drawText(fkey, at: NSPoint(x: (badgeW - fSize.width) / 2, y: (bounds.height - fSize.height) / 2), font: Theme.editorFont(size: 11.5), color: Theme.fkeyNumFg)
+        let lSize = textSize(label, font: Theme.editorFont(size: 12))
+        drawText(label, at: NSPoint(x: badgeW + (bounds.width - badgeW - lSize.width) / 2, y: (bounds.height - lSize.height) / 2), font: Theme.editorFont(size: 12), color: Theme.textWhite)
+    }
+
+    override func mouseDown(with event: NSEvent) { onClick?() }
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        trackingAreas.forEach { removeTrackingArea($0) }
+        addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow], owner: self, userInfo: nil))
+    }
+    override func mouseEntered(with event: NSEvent) { hovering = true; needsDisplay = true }
+    override func mouseExited(with event: NSEvent) { hovering = false; needsDisplay = true }
+}
