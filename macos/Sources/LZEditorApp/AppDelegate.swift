@@ -1,6 +1,6 @@
 import AppKit
 
-final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, AppModelDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation, AppModelDelegate {
     private var window: NSWindow?
     private var model: AppModel?
     private var rootView: RootView?
@@ -160,20 +160,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, AppM
         rootView?.focusCanvas()
     }
 
-    @objc func menuNew(_ sender: Any?) { model?.newEmptyBuffer() }
-    @objc func menuOpen(_ sender: Any?) { model?.triggerOpen() }
-    @objc func menuSave(_ sender: Any?) { model?.triggerSave() }
-    @objc func menuSaveAs(_ sender: Any?) { model?.triggerSaveAs() }
-    @objc func menuCloseBuffer(_ sender: Any?) { model?.closeCurrentBuffer() }
-    @objc func menuToggleFiler(_ sender: Any?) {
-        guard let model else { return }
-        if model.mode == .editor { model.enterFiler() } else { model.enterEditor() }
+    private var fieldEditor: NSTextView? {
+        (NSApp.keyWindow?.firstResponder as? NSTextView).flatMap { $0.isFieldEditor ? $0 : nil }
     }
-    @objc func menuUndo(_ sender: Any?) { model?.menuUndo() }
-    @objc func menuRedo(_ sender: Any?) { model?.menuRedo() }
-    @objc func menuCut(_ sender: Any?) { model?.menuCut() }
-    @objc func menuCopy(_ sender: Any?) { model?.menuCopy() }
-    @objc func menuPaste(_ sender: Any?) { model?.menuPaste() }
+
+    /// Runs a command only while nothing else owns the keyboard.
+    private func run(_ body: (AppModel) -> Void) {
+        guard let model else { return }
+        if fieldEditor != nil || window?.attachedSheet != nil || NSApp.modalWindow != nil { return }
+        if rootView?.editorView.hasMarkedText() == true { return }
+        if case .none = model.overlay { body(model) }
+    }
+
+    private func edit(_ standard: Selector, _ body: (AppModel) -> Void) {
+        if let fieldEditor {
+            fieldEditor.tryToPerform(standard, with: nil)
+            return
+        }
+        run(body)
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        guard let model, let action = item.action else { return true }
+        let inEditor = model.mode == .editor
+        let canEdit = inEditor && !model.isMarkdownView()
+        switch action {
+        case #selector(menuUndo(_:)): return fieldEditor != nil || (canEdit && model.curBuf().canUndo())
+        case #selector(menuRedo(_:)): return fieldEditor != nil || (canEdit && model.curBuf().canRedo())
+        case #selector(menuCut(_:)), #selector(menuPaste(_:)), #selector(menuSelectAll(_:)):
+            return fieldEditor != nil || canEdit
+        case #selector(menuCopy(_:)): return fieldEditor != nil || inEditor
+        default: return true
+        }
+    }
+
+    @objc func menuNew(_ sender: Any?) { run { $0.newEmptyBuffer() } }
+    @objc func menuOpen(_ sender: Any?) { run { $0.triggerOpen() } }
+    @objc func menuSave(_ sender: Any?) { run { $0.triggerSave() } }
+    @objc func menuSaveAs(_ sender: Any?) { run { $0.triggerSaveAs() } }
+    @objc func menuCloseBuffer(_ sender: Any?) { run { $0.closeCurrentBuffer() } }
+    @objc func menuToggleFiler(_ sender: Any?) {
+        run { model in
+            if model.mode == .editor { model.enterFiler() } else { model.enterEditor() }
+        }
+    }
+    @objc func menuUndo(_ sender: Any?) { edit(Selector(("undo:"))) { $0.menuUndo() } }
+    @objc func menuRedo(_ sender: Any?) { edit(Selector(("redo:"))) { $0.menuRedo() } }
+    @objc func menuCut(_ sender: Any?) { edit(#selector(NSText.cut(_:))) { $0.menuCut() } }
+    @objc func menuCopy(_ sender: Any?) { edit(#selector(NSText.copy(_:))) { $0.menuCopy() } }
+    @objc func menuPaste(_ sender: Any?) { edit(#selector(NSText.paste(_:))) { $0.menuPaste() } }
+    @objc func menuSelectAll(_ sender: Any?) { edit(#selector(NSText.selectAll(_:))) { $0.menuSelectAll() } }
     @objc func menuToggleMarkdown(_ sender: Any?) { model?.toggleMarkdownView() }
     @objc func menuZoomIn(_ sender: Any?) { model?.zoomInFont() }
     @objc func menuZoomOut(_ sender: Any?) { model?.zoomOutFont() }
@@ -204,10 +240,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, AppM
 
         let fileItem = NSMenuItem()
         let fileMenu = NSMenu(title: "ファイル")
-        addShortcutItem(fileMenu, "新規作成", #selector(menuNew(_:)), function: NSF2FunctionKey, editorOnly: true)
-        addShortcutItem(fileMenu, "ファイルを開く...", #selector(menuOpen(_:)), function: NSF3FunctionKey, editorOnly: true)
-        addShortcutItem(fileMenu, "上書き保存", #selector(menuSave(_:)), function: NSF10FunctionKey, editorOnly: true)
-        fileMenu.addItem(withTitle: "名前を付けて保存...", action: #selector(menuSaveAs(_:)), keyEquivalent: "")
+        addCommandItem(fileMenu, "新規作成", #selector(menuNew(_:)), "n")
+        addCommandItem(fileMenu, "ファイルを開く...", #selector(menuOpen(_:)), "o")
+        addCommandItem(fileMenu, "上書き保存", #selector(menuSave(_:)), "s")
+        addCommandItem(fileMenu, "名前を付けて保存...", #selector(menuSaveAs(_:)), "s", shift: true)
         fileMenu.addItem(withTitle: "現在のバッファを閉じる", action: #selector(menuCloseBuffer(_:)), keyEquivalent: "")
         fileMenu.addItem(.separator())
         filerMenuItem = addShortcutItem(fileMenu, "2画面ファイラーへ切替", #selector(menuToggleFiler(_:)), function: NSF9FunctionKey)
@@ -217,12 +253,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, AppM
 
         let editItem = NSMenuItem()
         let editMenu = NSMenu(title: "編集")
-        editMenu.addItem(withTitle: "元に戻す", action: #selector(menuUndo(_:)), keyEquivalent: "")
-        editMenu.addItem(withTitle: "やり直す", action: #selector(menuRedo(_:)), keyEquivalent: "")
+        addCommandItem(editMenu, "元に戻す", #selector(menuUndo(_:)), "z")
+        addCommandItem(editMenu, "やり直す", #selector(menuRedo(_:)), "z", shift: true)
         editMenu.addItem(.separator())
-        editMenu.addItem(withTitle: "切り取り (現在行)", action: #selector(menuCut(_:)), keyEquivalent: "")
-        addShortcutItem(editMenu, "コピー (現在行)", #selector(menuCopy(_:)), control: "c", editorOnly: true)
-        addShortcutItem(editMenu, "貼り付け", #selector(menuPaste(_:)), control: "v", editorOnly: true)
+        addCommandItem(editMenu, "切り取り", #selector(menuCut(_:)), "x")
+        addCommandItem(editMenu, "コピー", #selector(menuCopy(_:)), "c")
+        addCommandItem(editMenu, "貼り付け", #selector(menuPaste(_:)), "v")
+        addCommandItem(editMenu, "すべて選択", #selector(menuSelectAll(_:)), "a")
         editItem.submenu = editMenu
         main.addItem(editItem)
 
@@ -247,6 +284,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, AppM
         }
         quit.target = NSApp
         return main
+    }
+
+    @discardableResult
+    private func addCommandItem(_ menu: NSMenu, _ title: String, _ action: Selector, _ key: String, shift: Bool = false) -> NSMenuItem {
+        addShortcutItem(menu, title, action, key: key, modifiers: shift ? [.command, .shift] : [.command], editorOnly: false)
     }
 
     @discardableResult
@@ -281,10 +323,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, AppM
 }
 
 /// Shows the VZ-style shortcuts in the menu bar while leaving their handling to `RootView`.
+/// Command shortcuts that `RootView` does not consume, such as editing inside a text field, reach the menu.
 private final class MainMenu: NSMenu {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        guard flags == [.command] else { return false }
+        guard flags == [.command] || flags == [.command, .shift] else { return false }
         return super.performKeyEquivalent(with: event)
     }
 }

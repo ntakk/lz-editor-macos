@@ -45,7 +45,7 @@ enum TopMenu: CaseIterable {
 
 enum MenuAction {
     case newBuffer, openFile, saveFile, saveAs, closeBuffer, toggleFiler, quit
-    case undo, redo, cut, copy, paste, deleteLine, moveLineStart, moveLineEnd
+    case undo, redo, cut, copy, paste, selectAll, deleteLine, moveLineStart, moveLineEnd
     case toggleMarkdownView, fontZoomIn, fontZoomOut, fontReset, nextBuffer
     case showHelp, showAbout
 }
@@ -589,8 +589,28 @@ final class AppModel {
         notify()
     }
 
+    func moveCursor(_ move: CursorMove, extendingSelection: Bool) {
+        curBuf().move(move, extendingSelection: extendingSelection)
+        needScrollToCursor = true
+        notify()
+    }
+
+    func menuSelectAll() {
+        if mode != .editor || isMarkdownView() { return }
+        curBuf().selectAll()
+        statusMessage = curBuf().hasSelection ? "すべて選択しました" : "選択できるテキストがありません"
+        notify()
+    }
+
     func menuCopy() {
         if mode != .editor { return }
+        if !isMarkdownView(), let selected = curBuf().selectedText() {
+            internalClipboard = selected
+            writeClipboard(selected)
+            statusMessage = "選択範囲をクリップボードへコピーしました"
+            notify()
+            return
+        }
         let text = isMarkdownView() ? curBuf().lines.joined(separator: curBuf().lineEnding) : curBuf().currentLineStr()
         internalClipboard = text
         writeClipboard(text)
@@ -600,6 +620,15 @@ final class AppModel {
 
     func menuCut() {
         if mode != .editor || isMarkdownView() { return }
+        if let selected = curBuf().selectedText() {
+            internalClipboard = selected
+            writeClipboard(selected)
+            curBuf().deleteSelection()
+            needScrollToCursor = true
+            statusMessage = "選択範囲を切り取りました"
+            notify()
+            return
+        }
         let line = curBuf().currentLineStr()
         internalClipboard = line
         writeClipboard(line)
@@ -644,9 +673,9 @@ final class AppModel {
             triggerOpen()
             return
         case .moveLineStart:
-            if inView { curSlot().mdScrollY = 0 } else { curBuf().moveLineStart(); needScrollToCursor = true }
+            if inView { curSlot().mdScrollY = 0 } else { curBuf().move(.lineStart, extendingSelection: false); needScrollToCursor = true }
         case .moveLineEnd:
-            if inView { curSlot().mdScrollY = 1_000_000 } else { curBuf().moveLineEnd(); needScrollToCursor = true }
+            if inView { curSlot().mdScrollY = 1_000_000 } else { curBuf().move(.lineEnd, extendingSelection: false); needScrollToCursor = true }
         case .deleteLine:
             if inView {
                 statusMessage = "ビューモード中は編集できません (^P / Option+P で編集モードへ)"
@@ -657,10 +686,10 @@ final class AppModel {
             }
         case .moveWordLeft:
             if inView { curSlot().mdScrollY = max(0, curSlot().mdScrollY - lineHeight * 8) }
-            else { curBuf().moveWordLeft(); needScrollToCursor = true }
+            else { curBuf().move(.wordLeft, extendingSelection: false); needScrollToCursor = true }
         case .moveWordRight:
             if inView { curSlot().mdScrollY += lineHeight * 8 }
-            else { curBuf().moveWordRight(); needScrollToCursor = true }
+            else { curBuf().move(.wordRight, extendingSelection: false); needScrollToCursor = true }
         case .switchToFiler:
             enterFiler()
             return
@@ -755,13 +784,15 @@ final class AppModel {
                 .item("終了", shortcut: "⌘Q", action: .quit, enabled: true),
             ]
         case .edit:
+            let scope = curBuf().hasSelection ? "選択範囲" : "現在行"
             return [
-                .item("元に戻す (Undo)", shortcut: "", action: .undo, enabled: canEdit && curBuf().canUndo()),
-                .item("やり直し (Redo)", shortcut: "", action: .redo, enabled: canEdit && curBuf().canRedo()),
+                .item("元に戻す (Undo)", shortcut: "⌘Z", action: .undo, enabled: canEdit && curBuf().canUndo()),
+                .item("やり直し (Redo)", shortcut: "⇧⌘Z", action: .redo, enabled: canEdit && curBuf().canRedo()),
                 .separator,
-                .item("切り取り (現在行)", shortcut: "", action: .cut, enabled: canEdit),
-                .item(inMd ? "コピー (全文)" : "コピー (現在行)", shortcut: "⌃C", action: .copy, enabled: inEditor),
-                .item("貼り付け", shortcut: "⌃V", action: .paste, enabled: canEdit),
+                .item("切り取り (\(scope))", shortcut: "⌘X", action: .cut, enabled: canEdit),
+                .item(inMd ? "コピー (全文)" : "コピー (\(scope))", shortcut: "⌘C / ⌃C", action: .copy, enabled: inEditor),
+                .item("貼り付け", shortcut: "⌘V / ⌃V", action: .paste, enabled: canEdit),
+                .item("すべて選択", shortcut: "⌘A", action: .selectAll, enabled: canEdit),
                 .separator,
                 .item("現在行の削除", shortcut: "⌃Y / F6", action: .deleteLine, enabled: canEdit),
                 .item(inMd ? "ドキュメント先頭へ" : "行頭へ移動", shortcut: inMd ? "⌃Q R / F4" : "⌃Q S / F4", action: .moveLineStart, enabled: inEditor),
@@ -813,6 +844,7 @@ final class AppModel {
         case .cut: menuCut()
         case .copy: menuCopy()
         case .paste: menuPaste()
+        case .selectAll: menuSelectAll()
         case .deleteLine: executeEditorAction(.deleteLine)
         case .moveLineStart: executeEditorAction(.moveLineStart)
         case .moveLineEnd: executeEditorAction(.moveLineEnd)
