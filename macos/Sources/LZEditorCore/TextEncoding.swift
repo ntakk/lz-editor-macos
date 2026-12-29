@@ -152,6 +152,27 @@ enum ShiftJIS {
         return (String(scalars), layout)
     }
 
+    static func vzCode(_ c: Unicode.Scalar) -> Int16 {
+        if c.value < 0x80 { return Int16(c.value) }
+        if let v = code(for: c, layout: ShiftJISLayout()) { return Int16(bitPattern: v) }
+        if let t = pc98Reverse[c.value] { return Int16(bitPattern: 0x8600 | UInt16(t)) }
+        if c.value <= 0xFFFF { return Int16(bitPattern: UInt16(c.value)) }
+        return Int16(bitPattern: UInt16(c.value & 0x7FFF) | 0x8000)
+    }
+
+    static func vzChar(_ value: Int16) -> Unicode.Scalar? {
+        let u = UInt16(bitPattern: value)
+        if u == 0 { return nil }
+        if u < 0x80 { return Unicode.Scalar(u) }
+        if u < 0x100 {
+            if (0xA1...0xDF).contains(u) { return Unicode.Scalar(0xFF61 + UInt32(u - 0xA1)) }
+            return Unicode.Scalar(u)
+        }
+        if u >> 8 == 0x86, let v = pc98Table[UInt8(u & 0xFF)] { return Unicode.Scalar(v) }
+        let v = decodeTable[Int(u)]
+        return v != 0 ? Unicode.Scalar(v) : Unicode.Scalar(u)
+    }
+
     private static func code(for scalar: Unicode.Scalar, layout: ShiftJISLayout) -> UInt16? {
         let value = scalar.value
         if value < 0x80 { return UInt16(value) }

@@ -13,6 +13,9 @@ final class ListPicker {
     let rows: [Row]
     var selected: Int
     let onPick: (Int) -> Void
+    var onCancel: (() -> Void)?
+    /// Matches typed letters against row initials, as VZ pop-up menus do.
+    var usesInitials = false
 
     init(title: String, hint: String, rows: [Row], selected: Int = 0, onPick: @escaping (Int) -> Void) {
         self.title = title
@@ -42,9 +45,11 @@ extension AppModel {
     }
 
     func closePicker() {
+        let closing = picker
         picker = nil
         notify()
         delegate?.appModelNeedsFirstResponder(self)
+        closing?.onCancel?()
     }
 
     func pick(_ index: Int) {

@@ -63,6 +63,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
 
     func syncField() {
         guard let model else { return }
+        cancelButton.title = "キャンセル"
         switch model.overlay {
         case .none:
             isHidden = true
@@ -110,6 +111,17 @@ final class OverlayView: NSView, NSTextFieldDelegate {
             input.isHidden = true
             okButton.title = "削除実行"
             cancelButton.isHidden = false
+        case .vzPrompt:
+            let p = model.vzPrompt
+            let text = p?.kind == .text
+            titleLabel.stringValue = p?.title ?? ""
+            bodyLabel.stringValue = p?.message ?? ""
+            input.isHidden = !text
+            input.stringValue = model.overlayInput
+            okButton.title = text ? "OK" : "はい (Y)"
+            cancelButton.title = text ? "キャンセル" : "いいえ (N)"
+            cancelButton.isHidden = false
+            if text { window?.makeFirstResponder(input) }
         case .confirmCloseBuffer(_, let name):
             titleLabel.stringValue = "バッファを閉じる確認"
             bodyLabel.stringValue = "「\(name)」には未保存の変更があります。保存せず閉じますか？"
@@ -142,7 +154,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         switch model.overlay {
         case .help:
             model.cancelOverlay()
-        case .rename, .newFile, .newDir:
+        case .vzPrompt where model.vzPrompt?.kind == .text, .rename, .newFile, .newDir:
             model.overlayInput = input.stringValue
             model.submitOverlayInput()
         default:
@@ -175,6 +187,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
             ⌘F / ⌃Q F  検索    ⌥⌘F / ⌃Q A  置換
             ⌘G / ⌃L  次を検索    ⇧ 併用で前を検索
             ⌥⌘R / ⌥⌘P / ⌥⌘M  マクロ記録・再生・履歴
+            ⌥⌘O  VZ DEF 読込    ⌥⌘V  VZ マクロ一覧    ⌘.  中断
             """
         }
         return """

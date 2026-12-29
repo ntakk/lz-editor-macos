@@ -504,6 +504,34 @@ public final class TextBuffer {
         groupsUndo = false
     }
 
+    func beginUndoGroup() {
+        if groupsUndo { return }
+        groupsUndo = true
+        groupedSnapshotTaken = false
+    }
+
+    func endUndoGroup() { groupsUndo = false }
+
+    func replaceInLine(_ line: Int, _ range: Range<Int>, with text: String, cursorOffset: Int? = nil) {
+        pushUndoSnapshot()
+        clearSelection()
+        preferredVisualCol = nil
+        let a = stringIndex(in: lines[line], scalarOffset: range.lowerBound)
+        let b = stringIndex(in: lines[line], scalarOffset: range.upperBound)
+        lines[line].replaceSubrange(a..<b, with: text)
+        cursorLine = line
+        cursorCol = range.lowerBound + (cursorOffset ?? scalarCount(text))
+        dirty = true
+        revision &+= 1
+    }
+
+    func insertLines(_ new: [String], at index: Int) {
+        pushUndoSnapshot()
+        lines.insert(contentsOf: new, at: index)
+        dirty = true
+        revision &+= 1
+    }
+
     private func pushUndoSnapshot() {
         if groupsUndo {
             if groupedSnapshotTaken { return }

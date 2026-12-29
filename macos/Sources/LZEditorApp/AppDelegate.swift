@@ -174,7 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let inSearch = rootView?.searchBar.activeField(in: window) != nil
         if (fieldEditor != nil && !inSearch) || window?.attachedSheet != nil || NSApp.modalWindow != nil { return }
         if rootView?.editorView.hasMarkedText() == true { return }
-        if case .none = model.overlay, model.picker == nil { body(model) }
+        if case .none = model.overlay, model.picker == nil, !model.vz.isActive { body(model) }
     }
 
     private func edit(_ standard: Selector, _ body: (AppModel) -> Void) {
@@ -204,6 +204,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             return model.macros.isRecording || !model.isMarkdownView()
         case #selector(menuPlayMacro(_:)), #selector(menuMacroHistory(_:)):
             return !model.macros.isRecording && !model.macros.history.isEmpty && !model.isMarkdownView()
+        case #selector(menuVZMacros(_:)):
+            item.title = model.vz.isActive ? "VZ マクロを中断" : "VZ マクロ一覧..."
+            return model.vz.isActive || (!model.macros.isRecording && !model.vz.globalMacros.isEmpty && !model.isMarkdownView())
         default: return true
         }
     }
@@ -236,6 +239,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func menuRecordMacro(_ sender: Any?) { run { $0.executeMenuAction(.recordMacro) } }
     @objc func menuPlayMacro(_ sender: Any?) { run { $0.executeMenuAction(.playMacro) } }
     @objc func menuMacroHistory(_ sender: Any?) { run { $0.executeMenuAction(.macroHistory) } }
+    @objc func menuLoadDef(_ sender: Any?) { run { $0.executeMenuAction(.loadDef) } }
+    @objc func menuVZMacros(_ sender: Any?) {
+        if model?.vz.isActive == true { model?.abortVZMacro(); return }
+        run { $0.executeMenuAction(.vzMacros) }
+    }
     @objc func menuBufferList(_ sender: Any?) { run { $0.executeMenuAction(.bufferList) } }
     @objc func menuSettings(_ sender: Any?) { model?.showSettings() }
     @objc func menuFind(_ sender: Any?) { runSearch { $0.openSearch(replace: false) } }
@@ -326,6 +334,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         addCommandItem(toolsMenu, "マクロ記録を開始", #selector(menuRecordMacro(_:)), "r").keyEquivalentModifierMask = [.command, .option]
         addCommandItem(toolsMenu, "マクロを再生", #selector(menuPlayMacro(_:)), "p").keyEquivalentModifierMask = [.command, .option]
         addCommandItem(toolsMenu, "マクロ履歴...", #selector(menuMacroHistory(_:)), "m").keyEquivalentModifierMask = [.command, .option]
+        toolsMenu.addItem(.separator())
+        addCommandItem(toolsMenu, "VZ DEF ファイルを読み込む...", #selector(menuLoadDef(_:)), "o").keyEquivalentModifierMask = [.command, .option]
+        addCommandItem(toolsMenu, "VZ マクロ一覧...", #selector(menuVZMacros(_:)), "v").keyEquivalentModifierMask = [.command, .option]
         toolsItem.submenu = toolsMenu
         main.addItem(toolsItem)
 

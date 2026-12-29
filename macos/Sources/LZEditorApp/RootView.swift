@@ -54,6 +54,12 @@ final class RootView: NSView {
         }
     }
 
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let hit = super.hitTest(point)
+        if hit != nil, model.vz.isActive, hit !== pickerView, case .none = model.overlay { return self }
+        return hit
+    }
+
     override func layout() {
         super.layout()
         var y: CGFloat = 0
@@ -261,6 +267,13 @@ final class RootView: NSView {
                 statusBar.subviews.last?.identifier = NSUserInterfaceItemIdentifier("recBadge")
                 messageX += 56
             }
+            if model.vz.isActive {
+                addLabel("▶ MACRO", to: statusBar, frame: NSRect(x: messageX, y: 6, width: 70, height: 18), font: font,
+                         color: Theme.statusBadgeFg, bg: Theme.textAmber)
+                statusBar.subviews.last?.identifier = NSUserInterfaceItemIdentifier("vzBadge")
+                statusBar.subviews.last?.toolTip = "⌘. でマクロを中断"
+                messageX += 76
+            }
             if model.prefix != .none {
                 addLabel(model.prefix == .ctrlQ ? "^Q-" : "^K-", to: statusBar, frame: NSRect(x: messageX, y: 6, width: 34, height: 18), font: font, color: Theme.statusBadgeFg, bg: Theme.textAmber)
                 messageX += 40
@@ -438,6 +451,22 @@ final class RootView: NSView {
     }
 
     func handleKey(_ event: NSEvent) -> Bool {
+        if model.vz.isActive {
+            let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            let ch = event.charactersIgnoringModifiers?.lowercased() ?? ""
+            if (flags == [.command] && (ch == "." || event.keyCode == 47)) || (flags == [.command, .option] && ch == "v") {
+                model.abortVZMacro()
+                return true
+            }
+            if model.picker != nil {
+                handlePickerKey(event)
+            } else if case .none = model.overlay {
+                model.feedVZKey(VZKeys.code(event))
+            } else {
+                return handleOverlayKey(event)
+            }
+            return true
+        }
         if editorView.hasMarkedText() {
             return false
         }
@@ -470,7 +499,7 @@ final class RootView: NSView {
             return true
         }
         switch model.overlay {
-        case .confirmCopyOrMove, .confirmDelete, .confirmCloseBuffer:
+        case .vzPrompt where model.vzPrompt?.kind == .confirm, .confirmCopyOrMove, .confirmDelete, .confirmCloseBuffer:
             if event.keyCode == 36 || event.charactersIgnoringModifiers?.lowercased() == "y" {
                 model.confirmOverlayYes()
                 return true
@@ -547,6 +576,11 @@ final class RootView: NSView {
         let alt = flags.contains(.option)
         let shift = flags.contains(.shift)
         let inView = model.isMarkdownView()
+
+        if !inView, !flags.contains(.command),
+           let spec = VZKeys.spec(event, prefix: model.prefix, function: functionKey(event)), model.triggerVZKey(spec) {
+            return true
+        }
 
         if let f = functionKey(event) {
             let action: EditorAction?
@@ -759,6 +793,8 @@ final class RootView: NSView {
             case "r": model.executeMenuAction(.recordMacro)
             case "p": model.executeMenuAction(.playMacro)
             case "m": model.executeMenuAction(.macroHistory)
+            case "o": model.executeMenuAction(.loadDef)
+            case "v": model.executeMenuAction(.vzMacros)
             default: return false
             }
             return true
@@ -872,6 +908,10 @@ final class RootView: NSView {
         default:
             if ctrl && chars == "e" { model.stepPicker(-1) }
             else if ctrl && chars == "x" { model.stepPicker(1) }
+            else if !ctrl, picker.usesInitials, let c = chars.first, c.isASCII, c.isLetter || c.isNumber || c == "\\",
+                    let i = picker.rows.firstIndex(where: { $0.title.trimmingCharacters(in: .whitespaces).lowercased().first == c }) {
+                model.pick(i)
+            }
             else if !ctrl, let n = Int(chars), (1...9).contains(n) { model.pick(n - 1) }
         }
     }
@@ -964,6 +1004,9 @@ final class RootView: NSView {
         if handleZoom(event) { return true }
         if event.modifierFlags.contains(.command) {
             let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            if flags == [.command, .option] && (chars == "o" || chars == "v") {
+                return handleCommandKey(event, chars: chars, shift: false, inView: false)
+            }
             guard flags == [.command] else { return false }
             switch chars {
             case "n": model.newEmptyBuffer(); return true
