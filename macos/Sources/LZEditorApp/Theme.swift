@@ -72,7 +72,7 @@ enum Theme {
     static let maxFontSize: CGFloat = 36
     static let fontSizeStep: CGFloat = 2
     static let appName = "LZ Editor for Mac"
-    static let appVersion = "0.4.0"
+    static let appVersion = "0.4.1"
     static let appRepoURL = "https://github.com/ntakk/lz-editor-macos"
     static let appAuthor = "@ntakk"
     static let appCopyright = "原作 LZ Editor © 2026 Touryu Tamane"
