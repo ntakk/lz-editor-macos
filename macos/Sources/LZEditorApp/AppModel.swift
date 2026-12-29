@@ -942,7 +942,8 @@ final class AppModel {
         }
     }
 
-    private func presentAboutPanel() {
+    /// Content shared by the in-app バージョン情報 and the macOS About menu.
+    static func aboutPanelOptions() -> [NSApplication.AboutPanelOptionKey: Any] {
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
         let base: [NSAttributedString.Key: Any] = [
@@ -951,7 +952,7 @@ final class AppModel {
             .paragraphStyle: paragraph,
         ]
         let credits = NSMutableAttributedString(
-            string: "VZ Editor 風の macOS ネイティブ テキストエディタ＆2画面ファイラー\nMIT License\n",
+            string: "VZ Editor 風の macOS ネイティブ テキストエディタ＆2画面ファイラー\n作者: \(Theme.appAuthor)\nMIT License\n",
             attributes: base
         )
         if let url = URLPolicy.allowedOpenURL(Theme.appRepoURL) {
@@ -966,7 +967,12 @@ final class AppModel {
             .version: "",
             .credits: credits,
         ]
-        options[NSApplication.AboutPanelOptionKey(rawValue: "Copyright")] = "© 2026 Touryu Tamane"
+        options[NSApplication.AboutPanelOptionKey(rawValue: "Copyright")] = Theme.appCopyright
+        return options
+    }
+
+    private func presentAboutPanel() {
+        var options = Self.aboutPanelOptions()
         if let icon = NSApp.applicationIconImage {
             options[.applicationIcon] = icon
         }
