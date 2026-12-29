@@ -171,7 +171,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
             ⌥+←→  単語移動    ⌘+矢印  行頭行末・先頭末尾
             ⌘A  すべて選択    ⌘C / ⌘X / ⌘V  コピー・切り取り・貼り付け
             ⌘Z / ⇧⌘Z  元に戻す・やり直す
-            ⌘N / ⌘O / ⌘S  新規・開く・保存
+            ⌘N / ⌘O / ⌘S  新規・開く・保存    ⌘P / ⌃Q P  印刷
             ⌘F / ⌃Q F  検索    ⌥⌘F / ⌃Q A  置換
             ⌘G / ⌃L  次を検索    ⇧ 併用で前を検索
             """
@@ -182,6 +182,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         F2/F3/F7  リネーム/新規/フォルダ
         F4/F5/F6  コピー/移動/削除
         ESC / F9  エディタへ    F10  終了
+        ⌘P / ⌃Q P  編集中のバッファを印刷
         """
     }
 }

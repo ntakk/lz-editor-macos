@@ -51,6 +51,7 @@ enum MenuAction {
     case find, replace, findNext, findPrevious
     case settings, toggleWrap
     case bufferList, previousBuffer
+    case print
 }
 
 enum EditorAction {
@@ -125,6 +126,7 @@ final class AppModel {
     var buffers: [BufferSlot]
     weak var previousSlot: BufferSlot?
     var picker: ListPicker?
+    var printOperationHandler: ((NSPrintOperation) -> Void)?
     var unmappableHandler: ((TextBuffer, [Unicode.Scalar]) -> UnmappableChoice)?
 
     var activeBuf = 0 {
@@ -872,6 +874,7 @@ final class AppModel {
                 .item("上書き保存", shortcut: "⌃K D / F10", action: .saveFile, enabled: true),
                 .item("名前を付けて保存...", shortcut: "", action: .saveAs, enabled: true),
                 .item("現在のバッファを閉じる", shortcut: "⌘W / ⌃Q C", action: .closeBuffer, enabled: true),
+                .item("印刷...", shortcut: "⌘P / ⌃Q P", action: .print, enabled: true),
                 .separator,
                 .item(inEditor ? "2画面ファイラーへ切替" : "エディタ画面へ戻る", shortcut: "⎋ / F9", action: .toggleFiler, enabled: true),
                 .separator,
@@ -950,6 +953,7 @@ final class AppModel {
         case .paste: menuPaste()
         case .selectAll: menuSelectAll()
         case .bufferList: showBufferList()
+        case .print: showPrintPicker()
         case .previousBuffer:
             if mode != .editor { enterEditor() }
             switchToPreviousBuffer()

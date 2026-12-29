@@ -652,7 +652,7 @@ final class RootView: NSView {
                 return true
             case "q":
                 model.prefix = .ctrlQ
-                model.statusMessage = "S/D行頭末 R/^C先頭末尾 F検索 A置換 C閉 Q終了"
+                model.statusMessage = "S/D行頭末 R/^C先頭末尾 F検索 A置換 P印刷 C閉 Q終了"
                 model.notify()
                 return true
             case "k":
@@ -791,6 +791,7 @@ final class RootView: NSView {
         case ("n", false): action = .newBuffer
         case ("o", false): action = .openFile
         case ("w", false): action = .closeBuffer
+        case ("p", false): action = .print
         case ("f", false): action = .find
         case (",", false): action = .settings
         case ("g", false): action = .findNext
@@ -835,7 +836,7 @@ final class RootView: NSView {
             model.findNext(backward: shift)
             return true
         }
-        if flags.contains(.command) && ["f", "g"].contains(chars) {
+        if flags.contains(.command) && ["f", "g", "p"].contains(chars) {
             return handleCommandKey(event, chars: chars, shift: shift, inView: false)
         }
         if functionKey(event) != nil {
@@ -881,6 +882,8 @@ final class RootView: NSView {
             case "r":
                 if inView { model.curSlot().mdScrollY = 0 } else { model.curBuf().move(.docStart, extendingSelection: false); model.needScrollToCursor = true }
                 model.statusMessage = "ファイル先頭へ移動 (^Q^R)"
+            case "p":
+                model.showPrintPicker(); return true
             case "c":
                 model.closeCurrentBuffer(); return true
             case "q", "x":
@@ -944,6 +947,7 @@ final class RootView: NSView {
             switch chars {
             case "c" where !ctrl: model.closeCurrentBuffer()
             case "q", "x": model.requestQuit()
+            case "p": model.showPrintPicker()
             default: cancelPrefix()
             }
             return true
@@ -955,6 +959,7 @@ final class RootView: NSView {
             switch chars {
             case "n": model.newEmptyBuffer(); return true
             case "o": model.triggerOpen(); return true
+            case "p": model.showPrintPicker(); return true
             default: return false
             }
         }
@@ -962,7 +967,7 @@ final class RootView: NSView {
             switch chars {
             case "q":
                 model.prefix = .ctrlQ
-                model.statusMessage = "^Q- [C:バッファを閉じる Q/X:終了 ESC:取消]"
+                model.statusMessage = "^Q- [P:印刷 C:バッファを閉じる Q/X:終了 ESC:取消]"
                 model.notify(); return true
             case "e": model.filer.activePane().moveUp(); model.notify(); return true
             case "x": model.filer.activePane().moveDown(); model.notify(); return true

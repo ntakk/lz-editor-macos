@@ -65,6 +65,10 @@
   `Command+,` の設定画面で、基準フォントサイズ、起動時の桁数と行数、行番号・改行マーク・全角スペースとタブの表示、右端での折り返しを変更できます。折り返しはツールメニューからも切り替えられ、上下移動は表示上の行に沿って動きます。設定は次回の起動時にも引き継がれます。  
   Press `Command+,` to set the base font size, the startup grid, and the visibility of line numbers, newline marks, and whitespace marks, and word wrap. Word wrap is also in the Tools menu, and vertical movement then follows the wrapped rows. Settings are kept between launches.
 
+- **印刷 / Printing**  
+  `Command+P` または `Control+Q` → `P` で、行番号の有無を選べるソースコード印刷と、白背景の Markdown 整形印刷を使えます。  
+  Print source code with optional line numbers, or formatted Markdown on a white page, with `Command+P` or `Control+Q` → `P`.
+
 - **セキュリティ / Security**  
   App Sandbox と Hardened Runtime を有効にしています。ファイルへのアクセスは、ユーザーが選択したファイルとフォルダに限られます。  
   Runs inside the App Sandbox with the Hardened Runtime. File access is limited to files and folders you choose.
@@ -103,6 +107,7 @@ On Mac keyboards you may need to hold `fn` (Globe) with `F1`–`F10`. This can b
 | `F1` | Toggle help | ヘルプ表示 |
 | `F2` / `F3` | New buffer / Open file | 新規バッファ / ファイルを開く |
 | `Control+Q` → `F` / `A` | Search / Replace | 検索 / 置換 |
+| `Control+Q` → `P` | Print | 印刷 |
 | `Control+L` (`Control+Shift+L`) | Find next (previous) | 次（前）を検索 |
 | `Shift` + arrows / `Home` / `End` / `PageUp` / `PageDown` | Extend selection | 範囲選択 |
 | Drag / `Shift` + click | Select with mouse / extend selection | マウスで範囲選択 / 選択を拡張 |
@@ -123,6 +128,7 @@ On Mac keyboards you may need to hold `fn` (Globe) with `F1`–`F10`. This can b
 | `Command+S` / `Shift+Command+S` | Save / Save As | 上書き保存 / 名前を付けて保存 |
 | `Command+←` / `→` (`+Shift`) | Line start / end (extend selection) | 行頭 / 行末（範囲選択） |
 | `Command+↑` / `↓` (`+Shift`) | Document top / bottom (extend selection) | ファイル先頭 / 末尾（範囲選択） |
+| `Command+P` | Print | 印刷 |
 | `Command+,` | Settings | 設定 |
 | `Command++` / `-` / `0` | Zoom font in / out / reset | フォントサイズ拡大・縮小・リセット |
 
@@ -142,6 +148,7 @@ On Mac keyboards you may need to hold `fn` (Globe) with `F1`–`F10`. This can b
 | `ESC` / `F9` | Return to editor | エディタ画面へ戻る |
 | `F10` | Quit | アプリ終了（未保存時は確認） |
 | `Control+Q` → `C` / `Q` / `X` | Close current buffer / Quit | バッファを閉じる / 終了 |
+| `Command+P` / `Control+Q` → `P` | Print current buffer | 編集中のバッファを印刷 |
 
 ---
 
@@ -215,6 +222,7 @@ A file passed through `--args` may be blocked by the App Sandbox. Use `open -a` 
 - [x] 矩形選択 / Rectangular selection
 - [x] タブ、バッファ一覧、`^Q` での終了とバッファを閉じる操作 / Tabs, buffer list, and `^Q` close and quit
 - [x] Shift_JIS（CP932）対応 / Shift_JIS (CP932) support
+- [x] 印刷 / Printing
 - [ ] EUC-JP 対応 / EUC-JP support
 - [x] 設定の保存 / Saved settings
 
@@ -230,7 +238,7 @@ LZ Editor for Mac は、**Touryu Tamane** 氏が作成・公開した **LZ Edito
 - Author / 作者: [Touryu Tamane](https://github.com/TouryuTamane)
 - License / ライセンス: [MIT License](LICENSE) © 2026 Touryu Tamane
 - Base commit / ベースにしたコミット: [`adab5d2`](https://github.com/TouryuTamane/lz-editor/commit/adab5d2b9cf97fb468be8c7661bcca8fd0c246c4)
-- Referenced upstream features / 参考にした上流機能: v0.3.0–v0.8.0 (range selection, search and replace, settings, word wrap, rectangular selection, buffer switching, Shift_JIS) / 範囲選択、検索・置換、設定、折り返し、矩形選択、バッファ操作、Shift_JIS
+- Referenced upstream features / 参考にした上流機能: v0.3.0–v0.8.0 (range selection, search and replace, settings, word wrap, rectangular selection, buffer switching, Shift_JIS, printing) / 範囲選択、検索・置換、設定、折り返し、矩形選択、バッファ操作、Shift_JIS、印刷
 
 Thank you, Touryu Tamane, for releasing LZ Editor as open source. The diamond cursor, the 2-pane filer, and the PC-98 aesthetic come from the original project and have been reimplemented here in Swift for macOS.  
 Touryu Tamane 氏が LZ Editor をオープンソースとして公開してくださったことに感謝します。ダイヤモンドカーソル、2画面ファイラー、PC-98 風のデザインはオリジナルの成果であり、このプロジェクトではそれらを macOS 向けに Swift で再実装しています。
