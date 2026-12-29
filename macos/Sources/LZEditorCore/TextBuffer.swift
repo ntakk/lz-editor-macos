@@ -49,12 +49,15 @@ public final class TextBuffer {
     public var cursorCol: Int
     public var filePath: URL?
     public var dirty: Bool
-    public var revision: UInt64
+    public var revision: UInt64 {
+        didSet { wrapColumn = nil }
+    }
     public var encoding: String
     public var lineEnding: String
     var selectionAnchor: TextPosition?
 
     private var preferredVisualCol: Int?
+    var wrapColumn: Int?
     private var undoStack: [UndoSnapshot] = []
     private var redoStack: [UndoSnapshot] = []
     private let maxUndoHistory = 200
@@ -142,6 +145,7 @@ public final class TextBuffer {
         cursorLine = min(max(line, 0), maxLine)
         cursorCol = min(max(col, 0), lineScalarLen(cursorLine))
         preferredVisualCol = nil
+        wrapColumn = nil
     }
 
     public func moveUp() {
@@ -442,7 +446,7 @@ public final class TextBuffer {
         revision &+= 1
     }
 
-    private func charColForVisualCol(lineIdx: Int, targetVisual: Int) -> Int {
+    func charColForVisualCol(lineIdx: Int, targetVisual: Int) -> Int {
         var width = 0
         for (i, scalar) in lines[lineIdx].unicodeScalars.enumerated() {
             let cw = charDisplayWidth(scalar)

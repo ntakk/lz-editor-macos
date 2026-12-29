@@ -83,6 +83,7 @@ final class RootView: NSView {
         statusBar.needsDisplay = true
         bufferStrip.needsDisplay = true
         fkeyBar.needsDisplay = true
+        editorView.updateWrapColumns(model, editorView.geometry(model))
         editorView.needsDisplay = true
         window?.invalidateCursorRects(for: editorView)
         filerView.needsDisplay = true
@@ -771,10 +772,10 @@ final class RootView: NSView {
         case .ctrlQ:
             switch chars {
             case "s":
-                if !inView { model.curBuf().move(.lineStart, extendingSelection: false); model.needScrollToCursor = true }
+                if !inView { model.curBuf().move(.lineStart, extendingSelection: false, layout: model.wrapLayout()); model.needScrollToCursor = true }
                 model.statusMessage = "行頭へ移動 (^Q^S)"
             case "d":
-                if !inView { model.curBuf().move(.lineEnd, extendingSelection: false); model.needScrollToCursor = true }
+                if !inView { model.curBuf().move(.lineEnd, extendingSelection: false, layout: model.wrapLayout()); model.needScrollToCursor = true }
                 model.statusMessage = "行末へ移動 (^Q^D)"
             case "r":
                 if inView { model.curSlot().mdScrollY = 0 } else { model.curBuf().move(.docStart, extendingSelection: false); model.needScrollToCursor = true }

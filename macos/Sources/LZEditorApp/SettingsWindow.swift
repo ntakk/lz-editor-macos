@@ -67,6 +67,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
             [NSTextField(labelWithString: "表示"), toggle("行番号", \.showLineNumbers)],
             [NSGridCell.emptyContentView, toggle("改行マーク (↵)", \.showNewlines)],
             [NSGridCell.emptyContentView, toggle("全角スペース (□) とタブ (›)", \.showWhitespace)],
+            [NSGridCell.emptyContentView, toggle("右端で折り返す", \.wordWrap)],
         ])
         grid.column(at: 0).xPlacement = .trailing
         grid.rowSpacing = 10

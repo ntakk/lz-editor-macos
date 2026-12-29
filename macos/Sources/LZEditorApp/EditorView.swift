@@ -68,11 +68,25 @@ final class EditorView: NSView, NSTextInputClient {
         let viewportW = max(editorRect.width - leftPad * 2, 40)
         model.lastVisibleLines = max(Int(viewportH / lineHeight), 1)
 
+        updateWrapColumns(model, g)
+        let layout = model.wrapLayout()
+        let wrapping = layout.maxCols != nil
+        if wrapping { slot.scrollX = 0 }
+        let rowCount = layout.rowCount
+
         let cursorLineStr = buf.currentLineStr()
-        let before = expandTabsForDisplay(substring(cursorLineStr, scalarRange: 0..<buf.cursorCol))
+        let cursorRowIdx = layout.rowIndex(of: buf.cursor)
+        let cursorRow = layout.row(cursorRowIdx, in: buf.lines)
+        func width(_ line: String, _ range: Range<Int>) -> CGFloat {
+            range.isEmpty ? 0 : textSize(expandTabsForDisplay(substring(line, scalarRange: range)), font: font).width
+        }
+        func text(_ line: String, _ range: Range<Int>) -> String {
+            expandTabsForDisplay(substring(line, scalarRange: range))
+        }
         let preedit = expandTabsForDisplay(markedText.isEmpty ? model.imePreedit : markedText)
-        let cursorPxX = textSize(before, font: font).width
+        let cursorPxX = width(cursorLineStr, cursorRow.range.lowerBound..<buf.cursorCol)
         let preeditW = preedit.isEmpty ? 0 : textSize(preedit, font: font).width
+        let cellW = textSize("M", font: font).width
         let sample: String
         if buf.cursorCol < scalarCount(cursorLineStr) {
             let ch = substring(cursorLineStr, scalarRange: buf.cursorCol..<(buf.cursorCol + 1))
@@ -80,48 +94,51 @@ final class EditorView: NSView, NSTextInputClient {
         } else {
             sample = "M"
         }
-        let cursorW = max(textSize(sample, font: font).width, textSize("M", font: font).width)
+        let cursorW = max(textSize(sample, font: font).width, cellW)
 
         if model.needScrollToCursor {
-            let cursorPxY = CGFloat(buf.cursorLine) * lineHeight
+            let cursorPxY = CGFloat(cursorRowIdx) * lineHeight
             if cursorPxY < slot.scrollY {
                 slot.scrollY = cursorPxY
             } else if cursorPxY + lineHeight > slot.scrollY + viewportH {
                 slot.scrollY = cursorPxY + lineHeight - viewportH
             }
-            let caretEndX = cursorPxX + preeditW + cursorW + 8
-            if cursorPxX < slot.scrollX {
-                slot.scrollX = max(cursorPxX - cursorW * 2, 0)
-            } else if caretEndX > slot.scrollX + viewportW {
-                slot.scrollX = max(caretEndX - viewportW, 0)
+            if !wrapping {
+                let caretEndX = cursorPxX + preeditW + cursorW + 8
+                if cursorPxX < slot.scrollX {
+                    slot.scrollX = max(cursorPxX - cursorW * 2, 0)
+                } else if caretEndX > slot.scrollX + viewportW {
+                    slot.scrollX = max(caretEndX - viewportW, 0)
+                }
             }
             model.needScrollToCursor = false
         }
 
-        let totalContentH = (CGFloat(totalLines) + 2) * lineHeight
+        let totalContentH = (CGFloat(rowCount) + 2) * lineHeight
         let maxScrollY = max(totalContentH - viewportH, 0)
         slot.scrollY = min(max(slot.scrollY, 0), maxScrollY)
         slot.scrollX = max(slot.scrollX, 0)
 
-        let firstLine = max(Int(slot.scrollY / lineHeight), 0)
-        let lastLine = Int(((slot.scrollY + viewportH) / lineHeight).rounded(.up))
-        let endLine = min(lastLine + 1, totalLines)
+        let firstRow = min(max(Int(slot.scrollY / lineHeight), 0), rowCount)
+        let lastRow = Int(((slot.scrollY + viewportH) / lineHeight).rounded(.up))
+        let endRow = min(lastRow + 1, rowCount)
 
         NSGraphicsContext.current?.saveGraphicsState()
         editorRect.clip()
         let found = model.searchIsVisible ? model.search.matches(in: buf) : []
         let scope = model.searchIsVisible ? model.search.activeScope : nil
-        func width(_ line: String, upTo col: Int) -> CGFloat {
-            col == 0 ? 0 : textSize(expandTabsForDisplay(substring(line, scalarRange: 0..<col)), font: font).width
-        }
-        for lineIdx in firstLine..<endLine {
-            let y = topPad + CGFloat(lineIdx) * lineHeight - slot.scrollY
+        for rowIdx in firstRow..<endRow {
+            let row = layout.row(rowIdx, in: buf.lines)
+            let lineIdx = row.line
+            let span = row.range
+            let y = topPad + CGFloat(rowIdx) * lineHeight - slot.scrollY
             let isCurrent = lineIdx == buf.cursorLine
+            let hasPreedit = rowIdx == cursorRowIdx && !preedit.isEmpty
             if isCurrent {
                 Theme.bgActiveLine.setFill()
                 NSRect(x: editorRect.minX, y: y, width: editorRect.width, height: lineHeight).fill()
             }
-            if settings.showLineNumbers {
+            if settings.showLineNumbers && span.lowerBound == 0 {
                 let num = String(format: "%\(lineDigits)d", lineIdx + 1)
                 let numSize = textSize(num, font: gutterFont)
                 drawText(
@@ -134,45 +151,38 @@ final class EditorView: NSView, NSTextInputClient {
 
             let textX = editorRect.minX + leftPad - slot.scrollX
             let textY = y + (lineHeight - model.fontSize) * 0.42
+            let markerY = y + (lineHeight - markerFont.pointSize) / 2
             let line = buf.lines[lineIdx]
+            let endsLine = row.isLast && lineIdx + 1 < totalLines
+            func x(at col: Int) -> CGFloat { textX + width(line, span.lowerBound..<col) }
+            func fill(_ range: Range<Int>, _ color: NSColor) {
+                let part = range.clamped(to: span)
+                guard !part.isEmpty else { return }
+                color.setFill()
+                NSRect(x: x(at: part.lowerBound), y: y, width: width(line, part), height: lineHeight).fill()
+            }
+            func newline(at endX: CGFloat, _ color: NSColor) {
+                if settings.showNewlines && endsLine {
+                    drawText("↵", at: NSPoint(x: endX + 2, y: markerY), font: markerFont, color: color)
+                }
+            }
+
             if let scope, lineIdx >= scope.start.line, lineIdx <= scope.end.line {
-                let a = lineIdx == scope.start.line ? scope.start.col : 0
-                let b = lineIdx == scope.end.line ? scope.end.col : scalarCount(line)
-                let x0 = width(line, upTo: a)
-                Theme.searchScopeBg.setFill()
-                NSRect(x: textX + x0, y: y, width: width(line, upTo: b) - x0, height: lineHeight).fill()
+                let from = lineIdx == scope.start.line ? scope.start.col : 0
+                let to = lineIdx == scope.end.line ? min(scope.end.col, scalarCount(line)) : scalarCount(line)
+                fill(from..<max(from, to), Theme.searchScopeBg)
             }
-            for m in matches(onLine: lineIdx, in: found) where !(isCurrent && !preedit.isEmpty) {
-                let x0 = width(line, upTo: m.range.lowerBound)
-                Theme.searchBg.setFill()
-                NSRect(x: textX + x0, y: y, width: width(line, upTo: m.range.upperBound) - x0, height: lineHeight).fill()
+            if !hasPreedit {
+                for m in matches(onLine: lineIdx, in: found) { fill(m.range, Theme.searchBg) }
             }
-            if !(isCurrent && !preedit.isEmpty), let selected = buf.selectedColumns(onLine: lineIdx) {
-                let before = expandTabsForDisplay(substring(line, scalarRange: 0..<selected.range.lowerBound))
-                let middle = expandTabsForDisplay(substring(line, scalarRange: selected.range))
-                let after = expandTabsForDisplay(substring(line, scalarRange: selected.range.upperBound..<scalarCount(line)))
-                let startX = textX + textSize(before, font: font).width
-                let middleW = textSize(middle, font: font).width
-                let newlineW = selected.includesNewline ? textSize("M", font: font).width : 0
-                Theme.selectionBg.setFill()
-                NSRect(x: startX, y: y, width: middleW + newlineW, height: lineHeight).fill()
-                drawText(before, at: NSPoint(x: textX, y: textY), font: font, color: Theme.textWhite)
-                drawText(middle, at: NSPoint(x: startX, y: textY), font: font, color: Theme.selectionFg)
-                let endX = startX + middleW
-                drawText(after, at: NSPoint(x: endX, y: textY), font: font, color: Theme.textWhite)
-                if settings.showNewlines && lineIdx + 1 < totalLines {
-                    let lineEndX = endX + textSize(after, font: font).width
-                    drawText("↵", at: NSPoint(x: lineEndX + 2, y: y + (lineHeight - markerFont.pointSize) / 2), font: markerFont,
-                             color: selected.includesNewline ? Theme.selectionFg : Theme.textCRMark)
-                }
-            } else if isCurrent && !preedit.isEmpty {
-                let beforeDisp = expandTabsForDisplay(substring(line, scalarRange: 0..<buf.cursorCol))
-                let afterDisp = expandTabsForDisplay(substring(line, scalarRange: buf.cursorCol..<scalarCount(line)))
+
+            let selected = hasPreedit ? nil : buf.selectedColumns(onLine: lineIdx)
+            if hasPreedit {
+                let before = span.lowerBound..<buf.cursorCol
+                let after = buf.cursorCol..<span.upperBound
                 var curX = textX
-                if !beforeDisp.isEmpty {
-                    drawText(beforeDisp, at: NSPoint(x: curX, y: textY), font: font, color: Theme.textWhite)
-                    curX += textSize(beforeDisp, font: font).width
-                }
+                drawText(text(line, before), at: NSPoint(x: curX, y: textY), font: font, color: Theme.textWhite)
+                curX += width(line, before)
                 let pw = max(textSize(preedit, font: font).width, 4)
                 Theme.preeditBg.setFill()
                 NSRect(x: curX, y: y + 1, width: pw, height: max(lineHeight - 2, 4)).fill()
@@ -184,38 +194,43 @@ final class EditorView: NSView, NSTextInputClient {
                 underline.lineWidth = min(max(model.fontSize / 10, 1.2), 3)
                 underline.stroke()
                 curX += pw
-                if !afterDisp.isEmpty {
-                    drawText(afterDisp, at: NSPoint(x: curX, y: textY), font: font, color: Theme.textWhite)
-                    curX += textSize(afterDisp, font: font).width
-                }
-                if settings.showNewlines && lineIdx + 1 < totalLines {
-                    drawText("↵", at: NSPoint(x: curX + 2, y: y + (lineHeight - markerFont.pointSize) / 2), font: markerFont, color: Theme.textCRMark)
-                }
+                drawText(text(line, after), at: NSPoint(x: curX, y: textY), font: font, color: Theme.textWhite)
+                curX += width(line, after)
+                newline(at: curX, Theme.textCRMark)
+            } else if let selected, !(selected.range.clamped(to: span).isEmpty && !(selected.includesNewline && endsLine)) {
+                let middle = selected.range.clamped(to: span)
+                let before = span.lowerBound..<middle.lowerBound
+                let after = middle.upperBound..<span.upperBound
+                let breaksLine = selected.includesNewline && endsLine
+                let startX = textX + width(line, before)
+                let middleW = width(line, middle)
+                Theme.selectionBg.setFill()
+                NSRect(x: startX, y: y, width: middleW + (breaksLine ? cellW : 0), height: lineHeight).fill()
+                drawText(text(line, before), at: NSPoint(x: textX, y: textY), font: font, color: Theme.textWhite)
+                drawText(text(line, middle), at: NSPoint(x: startX, y: textY), font: font, color: Theme.selectionFg)
+                drawText(text(line, after), at: NSPoint(x: startX + middleW, y: textY), font: font, color: Theme.textWhite)
+                newline(at: startX + middleW + width(line, after), breaksLine ? Theme.selectionFg : Theme.textCRMark)
             } else {
-                let disp = expandTabsForDisplay(line)
+                let disp = text(line, span)
                 drawText(disp, at: NSPoint(x: textX, y: textY), font: font, color: Theme.textWhite)
-                if settings.showNewlines && lineIdx + 1 < totalLines {
-                    let endX = textX + textSize(disp, font: font).width
-                    drawText("↵", at: NSPoint(x: endX + 2, y: y + (lineHeight - markerFont.pointSize) / 2), font: markerFont, color: Theme.textCRMark)
-                }
+                if endsLine && settings.showNewlines { newline(at: textX + textSize(disp, font: font).width, Theme.textCRMark) }
             }
-            if settings.showWhitespace && !(isCurrent && !preedit.isEmpty) {
-                let selected = buf.selectedColumns(onLine: lineIdx)?.range
-                for mark in whitespaceMarkers(in: line) {
-                    let inSelection = selected?.contains(mark.col) == true
-                    drawText(mark.marker, at: NSPoint(x: textX + width(line, upTo: mark.col), y: y + (lineHeight - markerFont.pointSize) / 2),
+            if settings.showWhitespace && !hasPreedit {
+                for mark in whitespaceMarkers(in: line) where span.contains(mark.col) {
+                    let inSelection = selected?.range.contains(mark.col) == true
+                    drawText(mark.marker, at: NSPoint(x: x(at: mark.col), y: markerY),
                              font: markerFont, color: inSelection ? Theme.selectionFg : Theme.textCRMark)
                 }
             }
         }
 
-        let eofY = topPad + CGFloat(totalLines) * lineHeight - slot.scrollY
+        let eofY = topPad + CGFloat(rowCount) * lineHeight - slot.scrollY
         if eofY >= -lineHeight && eofY <= bounds.height {
             drawText("[EOF]", at: NSPoint(x: editorRect.minX + leftPad - slot.scrollX, y: eofY + (lineHeight - markerFont.pointSize) / 2), font: markerFont, color: Theme.textEOF)
         }
 
         let caretX = editorRect.minX + leftPad + cursorPxX + preeditW - slot.scrollX
-        let caretY = topPad + CGFloat(buf.cursorLine) * lineHeight - slot.scrollY
+        let caretY = topPad + CGFloat(cursorRowIdx) * lineHeight - slot.scrollY
         if blinkOn || !preedit.isEmpty {
             Theme.cursorFill.setFill()
             NSRect(x: caretX, y: caretY + 1, width: cursorW, height: max(lineHeight - 2, 4)).fill()
@@ -239,7 +254,7 @@ final class EditorView: NSView, NSTextInputClient {
             Theme.searchBg.setFill()
             var lastY: CGFloat = -1
             for m in found {
-                let tickY = (CGFloat(m.line) * lineHeight / max(totalContentH, viewportH)) * (sbRect.height - 2) + topPad / 2
+                let tickY = (CGFloat(wrapping ? layout.firstRowIndex(of: m.line) : m.line) * lineHeight / max(totalContentH, viewportH)) * (sbRect.height - 2) + topPad / 2
                 if tickY - lastY < 2 { continue }
                 lastY = tickY
                 NSRect(x: sbRect.minX + 1, y: tickY, width: 4, height: 2).fill()
@@ -274,18 +289,34 @@ final class EditorView: NSView, NSTextInputClient {
         )
     }
 
+    /// Sizes wrapped rows from the wider of the Latin and Japanese glyphs so both fit.
+    func updateWrapColumns(_ model: AppModel, _ g: Geometry) {
+        guard model.settings.wordWrap else { return }
+        let half = textSize(String(repeating: "0", count: 40), font: g.font).width / 40
+        let full = textSize("あ", font: g.font).width / 2
+        let cell = max(half, full, 1)
+        let available = g.editorRect.width - g.leftPad * 2 - cell
+        model.wrapCols = max(Int(available / cell), 8)
+    }
+
     /// The caret position nearest to a point in view coordinates.
     func textPosition(at point: NSPoint, model: AppModel) -> TextPosition {
         let g = geometry(model)
+        updateWrapColumns(model, g)
         let buf = model.curBuf()
         let slot = model.curSlot()
+        let layout = model.wrapLayout()
         let relY = point.y - g.topPad + slot.scrollY
-        let lineIdx = min(max(Int(floor(relY / model.lineHeight)), 0), buf.lines.count - 1)
+        let rowIdx = min(max(Int(floor(relY / model.lineHeight)), 0), layout.rowCount - 1)
+        let row = layout.row(rowIdx, in: buf.lines)
         let clickX = max(point.x - g.gutterW - g.leftPad + slot.scrollX, 0)
         var acc = ""
-        var bestCol = 0
+        var bestCol = row.range.lowerBound
         var bestDist = clickX
-        for (idx, scalar) in buf.lines[lineIdx].unicodeScalars.enumerated() {
+        let scalars = substring(buf.lines[row.line], scalarRange: row.range).unicodeScalars
+        for (offset, scalar) in scalars.enumerated() {
+            let next = row.range.lowerBound + offset + 1
+            if next > row.caretEnd { break }
             if scalar == "\t" {
                 acc += "    "
             } else {
@@ -295,13 +326,18 @@ final class EditorView: NSView, NSTextInputClient {
             let dist = abs(w - clickX)
             if dist < bestDist {
                 bestDist = dist
-                bestCol = idx + 1
+                bestCol = next
             }
             if w > clickX + model.fontSize * 2 {
                 break
             }
         }
-        return TextPosition(line: lineIdx, col: bestCol)
+        return TextPosition(line: row.line, col: bestCol)
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        super.setFrameSize(newSize)
+        if let model { updateWrapColumns(model, geometry(model)) }
     }
 
     override func resetCursorRects() {
@@ -343,7 +379,7 @@ final class EditorView: NSView, NSTextInputClient {
         guard let model else { return }
         let slot = model.curSlot()
         slot.scrollY = max(0, slot.scrollY - event.scrollingDeltaY)
-        slot.scrollX = max(0, slot.scrollX - event.scrollingDeltaX)
+        if !model.settings.wordWrap { slot.scrollX = max(0, slot.scrollX - event.scrollingDeltaX) }
         needsDisplay = true
     }
 
@@ -411,9 +447,13 @@ final class EditorView: NSView, NSTextInputClient {
         let g = geometry(model)
         let buf = model.curBuf()
         let slot = model.curSlot()
-        let before = expandTabsForDisplay(substring(buf.currentLineStr(), scalarRange: 0..<buf.cursorCol))
+        updateWrapColumns(model, g)
+        let layout = model.wrapLayout()
+        let rowIdx = layout.rowIndex(of: buf.cursor)
+        let row = layout.row(rowIdx, in: buf.lines)
+        let before = expandTabsForDisplay(substring(buf.currentLineStr(), scalarRange: row.range.lowerBound..<buf.cursorCol))
         let x = g.gutterW + g.leftPad + textSize(before, font: g.font).width - slot.scrollX
-        let y = g.topPad + CGFloat(buf.cursorLine) * model.lineHeight - slot.scrollY
+        let y = g.topPad + CGFloat(rowIdx) * model.lineHeight - slot.scrollY
         let local = NSRect(x: x, y: y, width: 8, height: model.lineHeight)
         let winRect = convert(local, to: nil)
         return window.convertToScreen(winRect)

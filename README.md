@@ -58,8 +58,8 @@
   Incremental search with highlighted matches and a match count, plus single or bulk replacement, optionally limited to a selection.
 
 - **設定 / Settings**  
-  `Command+,` の設定画面で、基準フォントサイズ、起動時の桁数と行数、行番号・改行マーク・全角スペースとタブの表示を変更できます。設定は次回の起動時にも引き継がれます。  
-  Press `Command+,` to set the base font size, the startup grid, and the visibility of line numbers, newline marks, and whitespace marks. Settings are kept between launches.
+  `Command+,` の設定画面で、基準フォントサイズ、起動時の桁数と行数、行番号・改行マーク・全角スペースとタブの表示、右端での折り返しを変更できます。折り返しはツールメニューからも切り替えられ、上下移動は表示上の行に沿って動きます。設定は次回の起動時にも引き継がれます。  
+  Press `Command+,` to set the base font size, the startup grid, and the visibility of line numbers, newline marks, and whitespace marks, and word wrap. Word wrap is also in the Tools menu, and vertical movement then follows the wrapped rows. Settings are kept between launches.
 
 - **セキュリティ / Security**  
   App Sandbox と Hardened Runtime を有効にしています。ファイルへのアクセスは、ユーザーが選択したファイルとフォルダに限られます。  
@@ -199,6 +199,7 @@ A file passed through `--args` may be blocked by the App Sandbox. Use `open -a` 
 - [x] App Sandbox、Finder からのファイルオープン / App Sandbox and opening files from Finder
 - [x] 範囲選択、macOS 標準ショートカット / Range selection and standard macOS shortcuts
 - [x] 検索と置換 / Search and replace
+- [x] 右端での折り返し / Word wrap
 - [ ] Shift_JIS / EUC-JP 対応 / Shift_JIS and EUC-JP support
 - [x] 設定の保存 / Saved settings
 
@@ -214,7 +215,7 @@ LZ Editor for Mac は、**Touryu Tamane** 氏が作成・公開した **LZ Edito
 - Author / 作者: [Touryu Tamane](https://github.com/TouryuTamane)
 - License / ライセンス: [MIT License](LICENSE) © 2026 Touryu Tamane
 - Base commit / ベースにしたコミット: [`adab5d2`](https://github.com/TouryuTamane/lz-editor/commit/adab5d2b9cf97fb468be8c7661bcca8fd0c246c4)
-- Referenced upstream features / 参考にした上流機能: v0.3.0–v0.8.0 (range selection, search and replace, settings) / 範囲選択、検索・置換、設定
+- Referenced upstream features / 参考にした上流機能: v0.3.0–v0.8.0 (range selection, search and replace, settings, word wrap) / 範囲選択、検索・置換、設定、折り返し
 
 Thank you, Touryu Tamane, for releasing LZ Editor as open source. The diamond cursor, the 2-pane filer, and the PC-98 aesthetic come from the original project and have been reimplemented here in Swift for macOS.  
 Touryu Tamane 氏が LZ Editor をオープンソースとして公開してくださったことに感謝します。ダイヤモンドカーソル、2画面ファイラー、PC-98 風のデザインはオリジナルの成果であり、このプロジェクトではそれらを macOS 向けに Swift で再実装しています。

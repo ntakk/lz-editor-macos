@@ -68,6 +68,7 @@ extension TextBuffer {
 
     /// Moves the cursor, either growing the selection or collapsing it.
     public func move(_ move: CursorMove, extendingSelection extend: Bool) {
+        wrapColumn = nil
         if extend {
             beginSelection()
         } else if let range = selection {
