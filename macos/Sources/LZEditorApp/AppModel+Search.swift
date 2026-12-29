@@ -11,6 +11,7 @@ extension AppModel {
     func openSearch(replace: Bool) {
         guard mode == .editor, !isMarkdownView() else { return }
         openMenu = nil
+        picker = nil
         prefix = .none
         let buf = curBuf()
         let selection = buf.selection

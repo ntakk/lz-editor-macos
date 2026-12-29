@@ -72,7 +72,7 @@ final class SelectionInputTests: XCTestCase {
         XCTAssertEqual(buf.cursor, TextPosition(line: 2, col: 4))
 
         XCTAssertFalse(key(14, "e", .command))
-        XCTAssertFalse(key(13, "w", .command))
+        XCTAssertFalse(key(17, "t", .command))
     }
 
     func testCommandClipboardAndUndo() {

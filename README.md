@@ -42,8 +42,8 @@
   Switch between the editor and the dual-pane filer with `ESC`. Mark, sort, copy, move, delete, rename, and create files and folders.
 
 - **複数バッファ / Multiple buffers**  
-  複数のファイルを開き、`Control+W` で切り替えられます。カーソル位置とスクロール位置はバッファごとに保持されます。  
-  Open several files and cycle through them with `Control+W`.
+  複数のファイルを開き、タブ、`Control+W`、`Control+Tab`、バッファ一覧で切り替えられます。カーソル位置とスクロール位置はバッファごとに保持されます。  
+  Open several files and switch between them with tabs, `Control+W`, `Control+Tab`, or the buffer list.
 
 - **フォントサイズ変更と Markdown ビュー / Font scaling and Markdown view**  
   `Control++` / `Control+-` / `Control+0` でフォントサイズを変え、`Control+P` で Markdown の編集とプレビューを切り替えます。  
@@ -82,11 +82,16 @@ On Mac keyboards you may need to hold `fn` (Globe) with `F1`–`F10`. This can b
 | `Control+E` / `S` / `D` / `X` | Diamond cursor Up / Left / Right / Down | ダイヤモンドカーソル移動（ビュー時は上下スクロール） |
 | `Control+A` / `Control+F` | Move word Left / Right | 単語単位の左・右移動 |
 | `Control+Q` → `S` / `D` | Line start / Line end | 行頭・行末移動 |
-| `Control+Q` → `R` / `C` | Document top / bottom | ファイル先頭・末尾移動 |
+| `Control+Q` → `R` / `Control+Q` → `Control+C` | Document top / bottom | ファイル先頭・末尾移動 |
+| `Control+Q` → `C` | Close current buffer | 現在のバッファを閉じる |
+| `Control+Q` → `Q` / `X` | Quit | 終了 |
+| `Control+Q` / `Control+K` prefix | Two-stroke commands also work while holding `Control`; `ESC` cancels | 2打目は `Control` を押したままでも可、`ESC` で取消 |
 | `Control+Y` | Delete current line | 現在行の削除 |
 | `Control+G` / `fn+Delete` | Delete character at cursor | カーソル位置の1文字削除 |
 | `Delete` / `Control+H` | Delete previous character | 前1文字削除 |
 | `Control+W` (`Control+Shift+W`) | Next (previous) buffer | 次（前）のバッファへ切替 |
+| `Control+Tab` | Switch with the previously used buffer | 直前に使っていたバッファと切替 |
+| `Control+B` | Buffer list | バッファ一覧 |
 | `Control+P` / `Option+P` / `Control+K` → `V` | Toggle Markdown Edit / View | Markdown 編集 / ビュー切替 |
 | `Control++` / `Control+-` / `Control+0` | Zoom font in / out / reset | フォントサイズ拡大・縮小・リセット |
 | `Control+K` → `D` / `F10` | Save | 上書き保存 / 名前を付けて保存 |
@@ -109,6 +114,7 @@ On Mac keyboards you may need to hold `fn` (Globe) with `F1`–`F10`. This can b
 | `Command+F` / `Option+Command+F` | Search / Replace (`Enter` next or replace, `Command+Return` replace all, `ESC` close) | 検索 / 置換（`Enter` で次または1件置換、`⌘Return` で全置換、`ESC` で閉じる） |
 | `Command+G` / `Shift+Command+G` | Find next / previous | 次 / 前を検索 |
 | `Command+Z` / `Shift+Command+Z` | Undo / Redo | 元に戻す / やり直す |
+| `Command+W` | Close current buffer | 現在のバッファを閉じる |
 | `Command+N` / `O` | New buffer / Open file | 新規バッファ / ファイルを開く |
 | `Command+S` / `Shift+Command+S` | Save / Save As | 上書き保存 / 名前を付けて保存 |
 | `Command+←` / `→` (`+Shift`) | Line start / end (extend selection) | 行頭 / 行末（範囲選択） |
@@ -131,6 +137,7 @@ On Mac keyboards you may need to hold `fn` (Globe) with `F1`–`F10`. This can b
 | `F8` | Cycle sort order | ソート順切替（名前・更新・サイズ・拡張子） |
 | `ESC` / `F9` | Return to editor | エディタ画面へ戻る |
 | `F10` | Quit | アプリ終了（未保存時は確認） |
+| `Control+Q` → `C` / `Q` / `X` | Close current buffer / Quit | バッファを閉じる / 終了 |
 
 ---
 
@@ -202,6 +209,7 @@ A file passed through `--args` may be blocked by the App Sandbox. Use `open -a` 
 - [x] 検索と置換 / Search and replace
 - [x] 右端での折り返し / Word wrap
 - [x] 矩形選択 / Rectangular selection
+- [x] タブ、バッファ一覧、`^Q` での終了とバッファを閉じる操作 / Tabs, buffer list, and `^Q` close and quit
 - [ ] Shift_JIS / EUC-JP 対応 / Shift_JIS and EUC-JP support
 - [x] 設定の保存 / Saved settings
 
@@ -217,7 +225,7 @@ LZ Editor for Mac は、**Touryu Tamane** 氏が作成・公開した **LZ Edito
 - Author / 作者: [Touryu Tamane](https://github.com/TouryuTamane)
 - License / ライセンス: [MIT License](LICENSE) © 2026 Touryu Tamane
 - Base commit / ベースにしたコミット: [`adab5d2`](https://github.com/TouryuTamane/lz-editor/commit/adab5d2b9cf97fb468be8c7661bcca8fd0c246c4)
-- Referenced upstream features / 参考にした上流機能: v0.3.0–v0.8.0 (range selection, search and replace, settings, word wrap, rectangular selection) / 範囲選択、検索・置換、設定、折り返し、矩形選択
+- Referenced upstream features / 参考にした上流機能: v0.3.0–v0.8.0 (range selection, search and replace, settings, word wrap, rectangular selection, buffer switching) / 範囲選択、検索・置換、設定、折り返し、矩形選択、バッファ操作
 
 Thank you, Touryu Tamane, for releasing LZ Editor as open source. The diamond cursor, the 2-pane filer, and the PC-98 aesthetic come from the original project and have been reimplemented here in Swift for macOS.  
 Touryu Tamane 氏が LZ Editor をオープンソースとして公開してくださったことに感謝します。ダイヤモンドカーソル、2画面ファイラー、PC-98 風のデザインはオリジナルの成果であり、このプロジェクトではそれらを macOS 向けに Swift で再実装しています。

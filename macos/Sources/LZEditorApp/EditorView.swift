@@ -355,7 +355,7 @@ final class EditorView: NSView, NSTextInputClient {
     }
 
     override func resetCursorRects() {
-        guard let model, model.openMenu == nil, case .none = model.overlay else { return }
+        guard let model, model.openMenu == nil, model.picker == nil, case .none = model.overlay else { return }
         addCursorRect(geometry(model).editorRect, cursor: .iBeam)
     }
 

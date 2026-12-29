@@ -50,6 +50,7 @@ enum MenuAction {
     case showHelp, showAbout
     case find, replace, findNext, findPrevious
     case settings, toggleWrap
+    case bufferList, previousBuffer
 }
 
 enum EditorAction {
@@ -122,9 +123,13 @@ final class AppModel {
 
     var mode: AppMode = .editor
     var buffers: [BufferSlot]
+    weak var previousSlot: BufferSlot?
+    var picker: ListPicker?
+
     var activeBuf = 0 {
         willSet {
             if newValue != activeBuf {
+                if buffers.indices.contains(activeBuf) { previousSlot = buffers[activeBuf] }
                 search.scope = nil
                 search.scopeEnabled = false
             }
@@ -858,11 +863,11 @@ final class AppModel {
                 .item("ファイルを開く...", shortcut: "F3", action: .openFile, enabled: true),
                 .item("上書き保存", shortcut: "⌃K D / F10", action: .saveFile, enabled: true),
                 .item("名前を付けて保存...", shortcut: "", action: .saveAs, enabled: true),
-                .item("現在のバッファを閉じる", shortcut: "", action: .closeBuffer, enabled: true),
+                .item("現在のバッファを閉じる", shortcut: "⌘W / ⌃Q C", action: .closeBuffer, enabled: true),
                 .separator,
                 .item(inEditor ? "2画面ファイラーへ切替" : "エディタ画面へ戻る", shortcut: "⎋ / F9", action: .toggleFiler, enabled: true),
                 .separator,
-                .item("終了", shortcut: "⌘Q", action: .quit, enabled: true),
+                .item("終了", shortcut: "⌘Q / ⌃Q Q", action: .quit, enabled: true),
             ]
         case .edit:
             let scope = curBuf().hasSelection ? "選択範囲" : "現在行"
@@ -882,7 +887,7 @@ final class AppModel {
                 .separator,
                 .item("現在行の削除", shortcut: "⌃Y / F6", action: .deleteLine, enabled: canEdit),
                 .item(inMd ? "ドキュメント先頭へ" : "行頭へ移動", shortcut: inMd ? "⌃Q R / F4" : "⌃Q S / F4", action: .moveLineStart, enabled: inEditor),
-                .item(inMd ? "ドキュメント末尾へ" : "行末へ移動", shortcut: inMd ? "⌃Q C / F5" : "⌃Q D / F5", action: .moveLineEnd, enabled: inEditor),
+                .item(inMd ? "ドキュメント末尾へ" : "行末へ移動", shortcut: inMd ? "⌃Q ⌃C / F5" : "⌃Q D / F5", action: .moveLineEnd, enabled: inEditor),
             ]
         case .tools:
             return [
@@ -893,6 +898,8 @@ final class AppModel {
                 .item("フォントサイズリセット (\(Int(settings.fontSize))pt)", shortcut: "⌃0", action: .fontReset, enabled: true),
                 .separator,
                 .item("次のバッファへ切替", shortcut: "⌃W", action: .nextBuffer, enabled: buffers.count > 1),
+                .item("直前のバッファへ切替", shortcut: "⌃Tab", action: .previousBuffer, enabled: buffers.count > 1),
+                .item("バッファ一覧...", shortcut: "⌃B", action: .bufferList, enabled: true),
                 .separator,
                 .item(settings.wordWrap ? "右端で折り返さない" : "右端で折り返す", shortcut: "", action: .toggleWrap, enabled: true),
                 .item("設定...", shortcut: "⌘,", action: .settings, enabled: true),
@@ -934,6 +941,10 @@ final class AppModel {
         case .copy: menuCopy()
         case .paste: menuPaste()
         case .selectAll: menuSelectAll()
+        case .bufferList: showBufferList()
+        case .previousBuffer:
+            if mode != .editor { enterEditor() }
+            switchToPreviousBuffer()
         case .settings: showSettings()
         case .toggleWrap: toggleWrap()
         case .find: openSearch(replace: false)
