@@ -224,6 +224,20 @@ final class EditorView: NSView, NSTextInputClient {
             }
         }
 
+        if !wrapping, let rect = buf.rectSelection {
+            let first = layout.firstRowIndex(of: rect.lines.lowerBound)
+            let ref = rect.lines.max { displayWidth(of: buf.lines[$0]) < displayWidth(of: buf.lines[$1]) } ?? first
+            let x0 = editorRect.minX + leftPad - slot.scrollX + rectX(rect.columns.lowerBound, line: ref, model: model, g)
+            let x1 = editorRect.minX + leftPad - slot.scrollX + rectX(rect.columns.upperBound, line: ref, model: model, g)
+            let outline = NSRect(x: x0, y: topPad + CGFloat(first) * lineHeight - slot.scrollY,
+                                 width: x1 - x0, height: CGFloat(rect.lines.count) * lineHeight)
+            Theme.selectionBg.setStroke()
+            let path = NSBezierPath(rect: outline.insetBy(dx: 0.5, dy: 0.5))
+            path.lineWidth = 1
+            path.setLineDash([4, 3], count: 2, phase: 0)
+            path.stroke()
+        }
+
         let eofY = topPad + CGFloat(rowCount) * lineHeight - slot.scrollY
         if eofY >= -lineHeight && eofY <= bounds.height {
             drawText("[EOF]", at: NSPoint(x: editorRect.minX + leftPad - slot.scrollX, y: eofY + (lineHeight - markerFont.pointSize) / 2), font: markerFont, color: Theme.textEOF)
@@ -345,6 +359,36 @@ final class EditorView: NSView, NSTextInputClient {
         addCursorRect(geometry(model).editorRect, cursor: .iBeam)
     }
 
+    /// The line and display column under the pointer, extending past the end of short lines.
+    func rectCell(at point: NSPoint, model: AppModel) -> (line: Int, column: Int) {
+        let g = geometry(model)
+        let buf = model.curBuf()
+        let pos = textPosition(at: point, model: model)
+        let column = buf.visualColAt(lineIdx: pos.line, charCol: pos.col)
+        let len = buf.lineScalarLen(pos.line)
+        guard pos.col == len else { return (pos.line, column) }
+        let layout = model.wrapLayout()
+        let row = layout.row(layout.rowIndex(of: pos), in: buf.lines)
+        let tail = expandTabsForDisplay(substring(buf.lines[pos.line], scalarRange: row.range.lowerBound..<len))
+        let endX = g.gutterW + g.leftPad + textSize(tail, font: g.font).width - model.curSlot().scrollX
+        let cell = max(textSize("0", font: g.font).width, 1)
+        return (pos.line, column + max(Int(((point.x - endX) / cell).rounded()), 0))
+    }
+
+    /// Horizontal offset of a display column measured on a reference line.
+    private func rectX(_ column: Int, line: Int, model: AppModel, _ g: Geometry) -> CGFloat {
+        let buf = model.curBuf()
+        var x = 0, col = 0
+        for scalar in buf.lines[line].unicodeScalars {
+            let w = charDisplayWidth(scalar)
+            if x + w > column { break }
+            x += w
+            col += 1
+        }
+        let measured = textSize(expandTabsForDisplay(substring(buf.lines[line], scalarRange: 0..<col)), font: g.font).width
+        return measured + CGFloat(column - x) * textSize("0", font: g.font).width
+    }
+
     override func mouseDown(with event: NSEvent) {
         window?.makeFirstResponder(self)
         guard let model, model.openMenu == nil, case .none = model.overlay else { return }
@@ -352,6 +396,13 @@ final class EditorView: NSView, NSTextInputClient {
         guard geometry(model).editorRect.contains(point) else { return }
         model.prefix = .none
         let buf = model.curBuf()
+        if event.modifierFlags.contains(.option) {
+            let cell = rectCell(at: point, model: model)
+            buf.beginRectSelection(line: cell.line, column: cell.column)
+            isDragSelecting = true
+            model.notify()
+            return
+        }
         buf.moveCursor(to: textPosition(at: point, model: model), extendingSelection: event.modifierFlags.contains(.shift))
         buf.beginSelection()
         isDragSelecting = true
@@ -362,7 +413,12 @@ final class EditorView: NSView, NSTextInputClient {
         guard isDragSelecting, let model else { return }
         NSCursor.iBeam.set()
         let point = convert(event.locationInWindow, from: nil)
-        model.curBuf().moveCursor(to: textPosition(at: point, model: model), extendingSelection: true)
+        if model.curBuf().isRectSelecting {
+            let cell = rectCell(at: point, model: model)
+            model.curBuf().updateRectSelection(line: cell.line, column: cell.column)
+        } else {
+            model.curBuf().moveCursor(to: textPosition(at: point, model: model), extendingSelection: true)
+        }
         model.needScrollToCursor = true
         model.notify()
     }

@@ -47,9 +47,10 @@ extension TextBuffer {
         return a < c ? TextRange(start: a, end: c) : TextRange(start: c, end: a)
     }
 
-    public var hasSelection: Bool { selection != nil }
+    public var hasSelection: Bool { selection != nil || rectSelection != nil }
 
     public func beginSelection() {
+        rectState = nil
         if selectionAnchor == nil {
             selectionAnchor = cursor
         }
@@ -57,10 +58,12 @@ extension TextBuffer {
 
     public func clearSelection() {
         selectionAnchor = nil
+        rectState = nil
     }
 
     public func selectAll() {
         let last = lines.count - 1
+        rectState = nil
         selectionAnchor = TextPosition(line: 0, col: 0)
         setCursor(line: last, col: lineScalarLen(last))
         if !hasSelection { clearSelection() }
@@ -118,11 +121,13 @@ extension TextBuffer {
     }
 
     public func select(_ range: TextRange) {
+        rectState = nil
         selectionAnchor = clamped(range.start)
         setCursor(line: range.end.line, col: range.end.col)
     }
 
     public func selectedText() -> String? {
+        if let rect = rectSelection { return rectSelectedText(rect) }
         guard let range = selection else { return nil }
         let (s, e) = (range.start, range.end)
         if s.line == e.line {
@@ -136,6 +141,10 @@ extension TextBuffer {
 
     /// The selected scalar columns on `line`, and whether the line break after it is included.
     public func selectedColumns(onLine line: Int) -> (range: Range<Int>, includesNewline: Bool)? {
+        if let rect = rectSelection {
+            guard rect.lines.contains(line), let cols = scalarRange(in: lines[line], displayColumns: rect.columns) else { return nil }
+            return (cols, false)
+        }
         guard let sel = selection, line >= sel.start.line, line <= sel.end.line else { return nil }
         let from = line == sel.start.line ? sel.start.col : 0
         let to = line == sel.end.line ? sel.end.col : lineScalarLen(line)

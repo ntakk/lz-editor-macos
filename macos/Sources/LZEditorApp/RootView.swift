@@ -616,6 +616,15 @@ final class RootView: NSView {
         }
 
         if alt && !ctrl && !inView {
+            let rectMoves: [UInt16: (Int, Int)] = [126: (-1, 0), 125: (1, 0), 123: (0, -1), 124: (0, 1)]
+            if shift, let (rows, cols) = rectMoves[event.keyCode],
+               rows != 0 || model.curBuf().isRectSelecting {
+                model.curBuf().extendRectSelection(rows: rows, columns: cols)
+                model.needScrollToCursor = true
+                model.statusMessage = "矩形選択中 (⌥⇧+矢印で調整  ⌘C / ⌘X)"
+                model.notify()
+                return true
+            }
             let m: CursorMove?
             switch event.keyCode {
             case 123: m = .wordLeft
