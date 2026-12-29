@@ -246,7 +246,7 @@ final class RootView: NSView {
                 statusBar.addSubview(md)
                 messageX = 332
             }
-            let rightReserve: CGFloat = 280
+            let rightReserve: CGFloat = 326
             addLabel(
                 truncateDisplayRight(model.statusMessage, maxCols: 36),
                 to: statusBar,
@@ -257,15 +257,15 @@ final class RootView: NSView {
             let pos = model.curSlot().markdownView
                 ? "全\(model.curBuf().lines.count)行 [VIEW]"
                 : String(format: "Ln %4d/%-4d  Col %3d", model.curBuf().displayLineNum(), model.curBuf().lines.count, model.curBuf().displayColNum())
-            addLabel(pos, to: statusBar, frame: NSRect(x: bounds.width - 200, y: 6, width: 192, height: 18), font: font, color: Theme.textCyan)
-            addFontControls(originX: bounds.width - 300)
+            addLabel(pos, to: statusBar, frame: NSRect(x: bounds.width - 220, y: 6, width: 216, height: 18), font: font, color: Theme.textCyan)
+            addFontControls(originX: bounds.width - 322)
         } else {
             addLabel("LZ FILER", to: statusBar, frame: NSRect(x: 10, y: 6, width: 78, height: 18), font: Theme.editorFont(size: 13), color: Theme.statusBadgeFg, bg: Theme.statusBadgeFilerBg)
             addLabel("編集中:\(model.buffers.count)件 (\(model.curBuf().displayName()))", to: statusBar, frame: NSRect(x: 96, y: 6, width: 220, height: 18), font: font, color: Theme.textWhite)
             addLabel(truncateDisplayRight(model.statusMessage, maxCols: 36), to: statusBar, frame: NSRect(x: 322, y: 7, width: max(bounds.width - 560, 80), height: 16), font: font, color: Theme.textCyan)
             let side = model.filer.active == .left ? "左窓" : "右窓"
-            addLabel("\(side) [\(model.filer.activePane().sortMode.label())]", to: statusBar, frame: NSRect(x: bounds.width - 200, y: 6, width: 192, height: 18), font: font, color: Theme.textCyan)
-            addFontControls(originX: bounds.width - 300)
+            addLabel("\(side) [\(model.filer.activePane().sortMode.label())]", to: statusBar, frame: NSRect(x: bounds.width - 220, y: 6, width: 216, height: 18), font: font, color: Theme.textCyan)
+            addFontControls(originX: bounds.width - 322)
         }
     }
 
@@ -712,6 +712,7 @@ final class RootView: NSView {
         case ("n", false): action = .newBuffer
         case ("o", false): action = .openFile
         case ("f", false): action = .find
+        case (",", false): action = .settings
         case ("g", false): action = .findNext
         case ("g", true): action = .findPrevious
         default: return false

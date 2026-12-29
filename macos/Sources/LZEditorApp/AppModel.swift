@@ -49,6 +49,7 @@ enum MenuAction {
     case toggleMarkdownView, fontZoomIn, fontZoomOut, fontReset, nextBuffer
     case showHelp, showAbout
     case find, replace, findNext, findPrevious
+    case settings
 }
 
 enum EditorAction {
@@ -137,6 +138,47 @@ final class AppModel {
     var statusMessage: String
     var imePreedit = ""
     var fontSize: CGFloat = Theme.defaultFontSize
+    private(set) var settings = EditorSettings()
+    private var settingsStore: SettingsStore?
+    private var settingsController: SettingsWindowController?
+
+    func loadSettings(_ store: SettingsStore) {
+        settingsStore = store
+        settings = store.load()
+        fontSize = CGFloat(settings.fontSize)
+    }
+
+    func updateSettings(_ new: EditorSettings) {
+        let clean = new.sanitized()
+        if clean.fontSize != settings.fontSize { fontSize = CGFloat(clean.fontSize) }
+        settings = clean
+        settingsStore?.save(clean)
+        needScrollToCursor = true
+        notify()
+    }
+
+    func showSettings() {
+        openMenu = nil
+        if settingsController == nil { settingsController = SettingsWindowController(model: self) }
+        settingsController?.present()
+    }
+
+    func fitWindowToGrid() {
+        guard let window else { return }
+        var size = EditorView.contentSize(for: settings)
+        if let visible = (window.screen ?? NSScreen.main)?.visibleFrame {
+            let chromeH = window.frame.height - (window.contentView?.frame.height ?? window.frame.height)
+            size.width = min(size.width, visible.width)
+            size.height = min(size.height, visible.height - chromeH)
+        }
+        size.width = max(size.width, 640)
+        size.height = max(size.height, 400)
+        let top = window.frame.maxY
+        window.setContentSize(size)
+        window.setFrameTopLeftPoint(NSPoint(x: window.frame.minX, y: top))
+        window.contentView?.setFrameSize(size)
+        notify()
+    }
     var needScrollToCursor = true
     var lastVisibleLines = 24
     var lastFilerVisibleRows = 20
@@ -214,7 +256,7 @@ final class AppModel {
 
     func zoomInFont() { setFontSize(fontSize + Theme.fontSizeStep) }
     func zoomOutFont() { setFontSize(fontSize - Theme.fontSizeStep) }
-    func resetFontSize() { setFontSize(Theme.defaultFontSize) }
+    func resetFontSize() { setFontSize(CGFloat(settings.fontSize)) }
 
     func toggleMarkdownView() {
         if search.isOpen { closeSearch() }
@@ -824,9 +866,11 @@ final class AppModel {
                 .separator,
                 .item("フォントサイズ拡大", shortcut: "⌃+", action: .fontZoomIn, enabled: fontSize < Theme.maxFontSize),
                 .item("フォントサイズ縮小", shortcut: "⌃-", action: .fontZoomOut, enabled: fontSize > Theme.minFontSize),
-                .item("フォントサイズリセット (16pt)", shortcut: "⌃0", action: .fontReset, enabled: true),
+                .item("フォントサイズリセット (\(Int(settings.fontSize))pt)", shortcut: "⌃0", action: .fontReset, enabled: true),
                 .separator,
                 .item("次のバッファへ切替", shortcut: "⌃W", action: .nextBuffer, enabled: buffers.count > 1),
+                .separator,
+                .item("設定...", shortcut: "⌘,", action: .settings, enabled: true),
             ]
         case .about:
             return [
@@ -865,6 +909,7 @@ final class AppModel {
         case .copy: menuCopy()
         case .paste: menuPaste()
         case .selectAll: menuSelectAll()
+        case .settings: showSettings()
         case .find: openSearch(replace: false)
         case .replace: openSearch(replace: true)
         case .findNext: findNext()
