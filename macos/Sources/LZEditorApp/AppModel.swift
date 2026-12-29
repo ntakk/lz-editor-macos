@@ -52,6 +52,7 @@ enum MenuAction {
     case settings, toggleWrap
     case bufferList, previousBuffer
     case print
+    case recordMacro, playMacro, macroHistory
 }
 
 enum EditorAction {
@@ -126,6 +127,7 @@ final class AppModel {
     var buffers: [BufferSlot]
     weak var previousSlot: BufferSlot?
     var picker: ListPicker?
+    let macros = KeyboardMacroRecorder()
     var printOperationHandler: ((NSPrintOperation) -> Void)?
     var unmappableHandler: ((TextBuffer, [Unicode.Scalar]) -> UnmappableChoice)?
 
@@ -665,6 +667,7 @@ final class AppModel {
 
     func menuUndo() {
         if isMarkdownView() || mode != .editor { return }
+        if rejectUndoWhileRecording() { return }
         if curBuf().undo() {
             needScrollToCursor = true
             statusMessage = "元に戻しました (Undo)"
@@ -676,6 +679,7 @@ final class AppModel {
 
     func menuRedo() {
         if isMarkdownView() || mode != .editor { return }
+        if rejectUndoWhileRecording() { return }
         if curBuf().redo() {
             needScrollToCursor = true
             statusMessage = "やり直しました (Redo)"
@@ -685,75 +689,11 @@ final class AppModel {
         notify()
     }
 
-    func moveCursor(_ move: CursorMove, extendingSelection: Bool) {
-        curBuf().move(move, extendingSelection: extendingSelection, layout: wrapLayout())
-        needScrollToCursor = true
-        notify()
-    }
-
-    func menuSelectAll() {
-        if mode != .editor || isMarkdownView() { return }
-        curBuf().selectAll()
-        statusMessage = curBuf().hasSelection ? "すべて選択しました" : "選択できるテキストがありません"
-        notify()
-    }
-
-    func menuCopy() {
-        if mode != .editor { return }
-        if !isMarkdownView(), let selected = curBuf().selectedText() {
-            internalClipboard = selected
-            writeClipboard(selected)
-            statusMessage = "選択範囲をクリップボードへコピーしました"
-            notify()
-            return
-        }
-        let text = isMarkdownView() ? curBuf().lines.joined(separator: curBuf().lineEnding) : curBuf().currentLineStr()
-        internalClipboard = text
-        writeClipboard(text)
-        statusMessage = isMarkdownView() ? "ドキュメント全体をクリップボードへコピーしました" : "現在行をクリップボードへコピーしました"
-        notify()
-    }
-
-    func menuCut() {
-        if mode != .editor || isMarkdownView() { return }
-        if let selected = curBuf().selectedText() {
-            internalClipboard = selected
-            writeClipboard(selected)
-            curBuf().deleteSelection()
-            needScrollToCursor = true
-            statusMessage = "選択範囲を切り取りました"
-            notify()
-            return
-        }
-        let line = curBuf().currentLineStr()
-        internalClipboard = line
-        writeClipboard(line)
-        curBuf().deleteCurrentLine()
-        needScrollToCursor = true
-        statusMessage = "現在行を切り取りました"
-        notify()
-    }
-
-    func menuPaste() {
-        if mode != .editor || isMarkdownView() { return }
-        let pasted = readClipboard() ?? (internalClipboard.isEmpty ? nil : internalClipboard)
-        if let text = pasted, !text.isEmpty {
-            curBuf().insertText(text)
-            needScrollToCursor = true
-            statusMessage = "クリップボードから貼り付けました"
-        } else {
-            statusMessage = "クリップボードが空です（Ctrl+V での貼り付けも利用できます）"
-        }
-        notify()
-    }
-
     func insertTypedText(_ text: String) {
         let filtered = String(text.unicodeScalars.filter { $0.value >= 0x20 && $0.value != 0x7F })
         guard !filtered.isEmpty, mode == .editor, !isMarkdownView() else { return }
         prefix = .none
-        curBuf().insertText(filtered)
-        needScrollToCursor = true
-        notify()
+        perform(.insert(filtered))
     }
 
     func executeEditorAction(_ action: EditorAction) {
@@ -769,23 +709,22 @@ final class AppModel {
             triggerOpen()
             return
         case .moveLineStart:
-            if inView { curSlot().mdScrollY = 0 } else { curBuf().move(.lineStart, extendingSelection: false, layout: wrapLayout()); needScrollToCursor = true }
+            if inView { curSlot().mdScrollY = 0 } else { perform(.moving(.lineStart)); return }
         case .moveLineEnd:
-            if inView { curSlot().mdScrollY = 1_000_000 } else { curBuf().move(.lineEnd, extendingSelection: false, layout: wrapLayout()); needScrollToCursor = true }
+            if inView { curSlot().mdScrollY = 1_000_000 } else { perform(.moving(.lineEnd)); return }
         case .deleteLine:
             if inView {
                 statusMessage = "ビューモード中は編集できません (^P / Option+P で編集モードへ)"
             } else {
-                curBuf().deleteCurrentLine()
-                needScrollToCursor = true
-                statusMessage = "現在行を削除しました (^Y)"
+                perform(.deleteLine)
+                return
             }
         case .moveWordLeft:
             if inView { curSlot().mdScrollY = max(0, curSlot().mdScrollY - lineHeight * 8) }
-            else { curBuf().move(.wordLeft, extendingSelection: false); needScrollToCursor = true }
+            else { perform(.moving(.wordLeft)); return }
         case .moveWordRight:
             if inView { curSlot().mdScrollY += lineHeight * 8 }
-            else { curBuf().move(.wordRight, extendingSelection: false); needScrollToCursor = true }
+            else { perform(.moving(.wordRight)); return }
         case .switchToFiler:
             enterFiler()
             return
@@ -912,6 +851,10 @@ final class AppModel {
                 .item("直前のバッファへ切替", shortcut: "⌃Tab", action: .previousBuffer, enabled: buffers.count > 1),
                 .item("バッファ一覧...", shortcut: "⌃B", action: .bufferList, enabled: true),
                 .separator,
+                .item(macros.isRecording ? "マクロ記録を終了" : "マクロ記録を開始", shortcut: "⌥⌘R", action: .recordMacro, enabled: macros.isRecording || !inMd),
+                .item("マクロを再生", shortcut: "⌥⌘P", action: .playMacro, enabled: !macros.isRecording && !macros.history.isEmpty && !inMd),
+                .item("マクロ履歴...", shortcut: "⌥⌘M", action: .macroHistory, enabled: !macros.isRecording && !macros.history.isEmpty && !inMd),
+                .separator,
                 .item(settings.wordWrap ? "右端で折り返さない" : "右端で折り返す", shortcut: "", action: .toggleWrap, enabled: true),
                 .item("設定...", shortcut: "⌘,", action: .settings, enabled: true),
             ]
@@ -948,10 +891,13 @@ final class AppModel {
         case .quit: requestQuit()
         case .undo: menuUndo()
         case .redo: menuRedo()
-        case .cut: menuCut()
-        case .copy: menuCopy()
-        case .paste: menuPaste()
-        case .selectAll: menuSelectAll()
+        case .cut: perform(.cut)
+        case .copy: perform(.copy)
+        case .paste: perform(.paste)
+        case .selectAll: perform(.selectAll)
+        case .recordMacro: toggleMacroRecording()
+        case .playMacro: playMacro()
+        case .macroHistory: showMacroHistory()
         case .bufferList: showBufferList()
         case .print: showPrintPicker()
         case .previousBuffer:
@@ -1158,13 +1104,13 @@ final class AppModel {
         notify()
     }
 
-    private func writeClipboard(_ text: String) {
+    func writeClipboard(_ text: String) {
         let pb = NSPasteboard.general
         pb.clearContents()
         pb.setString(text, forType: .string)
     }
 
-    private func readClipboard() -> String? {
+    func readClipboard() -> String? {
         NSPasteboard.general.string(forType: .string)
     }
 }

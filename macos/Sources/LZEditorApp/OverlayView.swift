@@ -174,6 +174,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
             ⌘N / ⌘O / ⌘S  新規・開く・保存    ⌘P / ⌃Q P  印刷
             ⌘F / ⌃Q F  検索    ⌥⌘F / ⌃Q A  置換
             ⌘G / ⌃L  次を検索    ⇧ 併用で前を検索
+            ⌥⌘R / ⌥⌘P / ⌥⌘M  マクロ記録・再生・履歴
             """
         }
         return """
