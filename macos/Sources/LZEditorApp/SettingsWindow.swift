@@ -119,6 +119,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate {
     }
 
     @objc private func reset(_ sender: Any?) {
+        model.settingsBeforeDef = nil
         model.updateSettings(EditorSettings())
         reload()
     }
