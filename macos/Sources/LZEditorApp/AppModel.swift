@@ -215,15 +215,26 @@ final class AppModel {
     func loadSettings(_ store: SettingsStore) {
         settingsStore = store
         settings = store.load()
+        settingsBeforeDef = nil
         fontSize = CGFloat(settings.fontSize)
     }
 
     func updateSettings(_ new: EditorSettings) {
         let clean = new.sanitized()
         if clean.fontSize != settings.fontSize { fontSize = CGFloat(clean.fontSize) }
+        var stored = clean
+        if let base = settingsBeforeDef {
+            // Keep saving the user's own options that a DEF only overrode for this session.
+            var next = clean
+            for key in [\.showLineNumbers, \.showNewlines, \.showWhitespace] as [WritableKeyPath<EditorSettings, Bool>]
+            where base[keyPath: key] != settings[keyPath: key] && clean[keyPath: key] == settings[keyPath: key] {
+                next[keyPath: key] = base[keyPath: key]
+            }
+            stored = next
+            settingsBeforeDef = next == clean ? nil : next
+        }
         settings = clean
-        settingsBeforeDef = nil
-        settingsStore?.save(clean)
+        settingsStore?.save(stored)
         needScrollToCursor = true
         notify()
     }

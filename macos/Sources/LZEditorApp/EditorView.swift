@@ -123,6 +123,23 @@ final class EditorView: NSView, NSTextInputClient {
         let lastRow = Int(((slot.scrollY + viewportH) / lineHeight).rounded(.up))
         let endRow = min(lastRow + 1, rowCount)
 
+        if settings.showLineNumbers {
+            func gutterText(_ text: String, y: CGFloat, color: NSColor) {
+                let size = textSize(text, font: gutterFont)
+                drawText(text, at: NSPoint(x: gutterW - 8 - size.width, y: y + (lineHeight - size.height) / 2), font: gutterFont, color: color)
+            }
+            for rowIdx in firstRow..<endRow {
+                let row = layout.row(rowIdx, in: buf.lines)
+                let y = topPad + CGFloat(rowIdx) * lineHeight - slot.scrollY
+                if row.range.lowerBound == 0 {
+                    gutterText(String(format: "%\(lineDigits)d", row.line + 1), y: y,
+                               color: row.line == buf.cursorLine ? Theme.textCyan : Theme.textDimCyan)
+                } else {
+                    gutterText("·", y: y, color: Theme.gutterSep)
+                }
+            }
+        }
+
         NSGraphicsContext.current?.saveGraphicsState()
         editorRect.clip()
         let found = model.searchIsVisible ? model.search.matches(in: buf) : []
@@ -137,16 +154,6 @@ final class EditorView: NSView, NSTextInputClient {
             if isCurrent {
                 Theme.bgActiveLine.setFill()
                 NSRect(x: editorRect.minX, y: y, width: editorRect.width, height: lineHeight).fill()
-            }
-            if settings.showLineNumbers && span.lowerBound == 0 {
-                let num = String(format: "%\(lineDigits)d", lineIdx + 1)
-                let numSize = textSize(num, font: gutterFont)
-                drawText(
-                    num,
-                    at: NSPoint(x: gutterW - 8 - numSize.width, y: y + (lineHeight - numSize.height) / 2),
-                    font: gutterFont,
-                    color: isCurrent ? Theme.textCyan : Theme.textDimCyan
-                )
             }
 
             let textX = editorRect.minX + leftPad - slot.scrollX
