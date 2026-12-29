@@ -5,10 +5,12 @@ final class MarkdownView: NSView {
     weak var model: AppModel?
     private let scrollView = NSScrollView()
     private let textView = NSTextView()
+    private var isUpdating = false
 
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
         scrollView.drawsBackground = true
         scrollView.backgroundColor = Theme.bgNavy
         scrollView.borderType = .noBorder
@@ -24,8 +26,30 @@ final class MarkdownView: NSView {
             .cursor: NSCursor.pointingHand,
         ]
         textView.delegate = self
+        // NSTextView starts with a zero frame, which AppKit does not widen on its own
+        // when the app is linked against older SDKs. layout() sizes it to the viewport.
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.textContainer?.widthTracksTextView = true
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.textContainerInset = NSSize(width: 12, height: 8)
         scrollView.documentView = textView
         addSubview(scrollView)
+        scrollView.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(clipBoundsDidChange(_:)),
+            name: NSView.boundsDidChangeNotification, object: scrollView.contentView
+        )
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc private func clipBoundsDidChange(_ notification: Notification) {
+        guard !isUpdating, let model, model.isMarkdownView() else { return }
+        model.curSlot().mdScrollY = scrollView.contentView.bounds.origin.y
     }
 
     required init?(coder: NSCoder) {
@@ -34,7 +58,51 @@ final class MarkdownView: NSView {
 
     override func layout() {
         super.layout()
+        isUpdating = true
+        defer { isUpdating = false }
         scrollView.frame = bounds
+        guard let model, model.isMarkdownView(), bounds.height > 0 else { return }
+        fitTextView()
+        scroll(to: model.curSlot().mdScrollY)
+    }
+
+    private func layoutText() -> Bool {
+        let viewport = scrollView.contentSize
+        textView.minSize = NSSize(width: 0, height: viewport.height)
+        if textView.frame.width != viewport.width {
+            textView.setFrameSize(NSSize(width: viewport.width, height: max(textView.frame.height, viewport.height)))
+        }
+        textView.textContainer?.containerSize = NSSize(
+            width: max(viewport.width - textView.textContainerInset.width * 2, 0),
+            height: CGFloat.greatestFiniteMagnitude
+        )
+        var contentHeight: CGFloat = 0
+        if let layoutManager = textView.textLayoutManager {
+            layoutManager.ensureLayout(for: layoutManager.documentRange)
+            contentHeight = layoutManager.usageBoundsForTextContainer.maxY
+        } else if let container = textView.textContainer, let layoutManager = textView.layoutManager {
+            layoutManager.ensureLayout(for: container)
+            contentHeight = layoutManager.usedRect(for: container).maxY
+        }
+        contentHeight += textView.textContainerInset.height * 2
+        textView.setFrameSize(NSSize(width: viewport.width, height: max(contentHeight, viewport.height)))
+        scrollView.tile()
+        return scrollView.contentSize.width != viewport.width
+    }
+
+    private func fitTextView() {
+        // The automatically hidden scroller can change the viewport width.
+        if layoutText() {
+            _ = layoutText()
+        }
+    }
+
+    private func scroll(to y: CGFloat) {
+        let viewport = scrollView.contentView.bounds.height
+        let offset = min(max(y, 0), max(textView.frame.height - viewport, 0))
+        model?.curSlot().mdScrollY = offset
+        scrollView.contentView.scroll(to: NSPoint(x: 0, y: offset))
+        scrollView.reflectScrolledClipView(scrollView.contentView)
     }
 
     override var acceptsFirstResponder: Bool { true }
@@ -58,9 +126,13 @@ final class MarkdownView: NSView {
                 ]
             ))
         }
+        isUpdating = true
+        defer { isUpdating = false }
         textView.textStorage?.setAttributedString(attr)
-        scrollView.contentView.scroll(to: NSPoint(x: 0, y: slot.mdScrollY))
-        scrollView.reflectScrolledClipView(scrollView.contentView)
+        // RootView reloads on every edit, so only lay out text while the preview is shown.
+        guard model.isMarkdownView(), bounds.height > 0 else { return }
+        fitTextView()
+        scroll(to: slot.mdScrollY)
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -70,10 +142,7 @@ final class MarkdownView: NSView {
 
     func scrollBy(_ delta: CGFloat) {
         guard let model else { return }
-        let slot = model.curSlot()
-        slot.mdScrollY = max(0, slot.mdScrollY + delta)
-        scrollView.contentView.scroll(to: NSPoint(x: 0, y: slot.mdScrollY))
-        scrollView.reflectScrolledClipView(scrollView.contentView)
+        scroll(to: model.curSlot().mdScrollY + delta)
     }
 
     private func append(_ block: MdBlock, to attr: NSMutableAttributedString, fontSize: CGFloat, baseFont: NSFont) {
