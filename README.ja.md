@@ -241,6 +241,7 @@ ditto "../target/macos-native-app/LZ Editor.app" "/Applications/LZ Editor.app"
 | パス | 内容 |
 | :--- | :--- |
 | `macos/Sources/LZEditorCore/` | テキストバッファ、範囲選択、検索、文字コード、ファイラー、Markdown 解析、マクロ、パス検証 |
+| `macos/Sources/LZEditorCore/Macro/` | VZ 互換マクロ言語: DEF の文字コード判定、字句解析、構文木、構文解析 |
 | `macos/Sources/LZEditorApp/` | AppKit の画面、入力処理、設定画面、印刷 |
 | `macos/Resources/` | `Info.plist` とエンタイトルメント |
 | `macos/Tests/` | 単体テスト |
@@ -268,6 +269,10 @@ ditto "../target/macos-native-app/LZ Editor.app" "/Applications/LZ Editor.app"
 - [x] **v0.2.0**: ダイヤモンドカーソルと VZ 互換キーバインドを備えた macOS ネイティブエディタ、`ESC` 2 画面ファイラー、複数バッファ、Markdown ビュー、フォントサイズ変更、App Sandbox、Finder からのファイルオープン
 - [x] **v0.3.0**: 範囲選択＆macOS 標準ショートカット、検索・置換、設定の保存＆空白記号表示、右端折り返し、矩形選択、バッファタブ＆バッファ一覧、`^Q` でのバッファ閉じ＆終了、Shift_JIS（CP932）、印刷、キーボードマクロ
 
+### 未リリース
+
+- [x] `LZEditorCore` の VZ `.DEF` マクロ構文解析（UTF-8 / Shift_JIS）
+
 ### 今後の予定
 
 - [ ] **EUC-JP 対応** — EUC-JP でエンコードされたテキストファイルの読み込みと保存
@@ -282,7 +287,7 @@ LZ Editor for Mac は、**Touryu Tamane** 氏が作成・公開した **LZ Edito
 - 作者: [Touryu Tamane](https://github.com/TouryuTamane)
 - ライセンス: [MIT License](LICENSE) © 2026 Touryu Tamane
 - ベースにしたコミット: [`adab5d2`](https://github.com/TouryuTamane/lz-editor/commit/adab5d2b9cf97fb468be8c7661bcca8fd0c246c4)
-- 参考にした上流機能: v0.3.0〜v0.8.0（範囲選択、検索・置換、設定、折り返し、矩形選択、バッファ操作、Shift_JIS、印刷、キーボードマクロ）
+- 参考にした上流機能: v0.3.0〜v0.8.0（範囲選択、検索・置換、設定、折り返し、矩形選択、バッファ操作、Shift_JIS、印刷、キーボードマクロ、VZ 互換マクロ）
 
 Touryu Tamane 氏が LZ Editor をオープンソースとして公開してくださったことに感謝します。ダイヤモンドカーソル、2 画面ファイラー、PC-98 風のデザインはオリジナルの成果であり、このプロジェクトではそれらを macOS 向けに Swift で再実装しています。
 

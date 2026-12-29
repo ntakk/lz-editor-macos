@@ -243,6 +243,7 @@ ditto "../target/macos-native-app/LZ Editor.app" "/Applications/LZ Editor.app"
 | Path | Contents |
 | :--- | :--- |
 | `macos/Sources/LZEditorCore/` | Text buffer, selections, search, encodings, filer, Markdown parser, macros, and path checks |
+| `macos/Sources/LZEditorCore/Macro/` | VZ-compatible macro language: DEF decoding, lexer, syntax tree, and parser |
 | `macos/Sources/LZEditorApp/` | AppKit interface, input handling, settings, and printing |
 | `macos/Resources/` | `Info.plist` and entitlements |
 | `macos/Tests/` | Unit tests |
@@ -270,6 +271,10 @@ Push a `v<version>` tag to run `.github/workflows/release.yml`. It tests and bui
 - [x] **v0.2.0**: Native macOS editor with the diamond cursor and VZ-style keys, `ESC` 2-pane filer, multiple buffers, Markdown view, font scaling, App Sandbox, and opening files from Finder
 - [x] **v0.3.0**: Range selection & standard macOS shortcuts, search & replace, saved settings & whitespace markers, word wrap, rectangular selection, buffer tabs & buffer list, `^Q` close & quit, Shift_JIS (CP932), printing, and keyboard macros
 
+### Unreleased
+
+- [x] VZ `.DEF` macro parser (UTF-8 / Shift_JIS) in `LZEditorCore`
+
 ### Planned
 
 - [ ] **EUC-JP support** — Open and save EUC-JP encoded text files
@@ -284,7 +289,7 @@ LZ Editor for Mac is based on **LZ Editor**, created and published by **Touryu T
 - Author: [Touryu Tamane](https://github.com/TouryuTamane)
 - License: [MIT License](LICENSE) © 2026 Touryu Tamane
 - Base commit: [`adab5d2`](https://github.com/TouryuTamane/lz-editor/commit/adab5d2b9cf97fb468be8c7661bcca8fd0c246c4)
-- Referenced upstream features: v0.3.0–v0.8.0 (range selection, search and replace, settings, word wrap, rectangular selection, buffer switching, Shift_JIS, printing, keyboard macros)
+- Referenced upstream features: v0.3.0–v0.8.0 (range selection, search and replace, settings, word wrap, rectangular selection, buffer switching, Shift_JIS, printing, keyboard macros, VZ-compatible macros)
 
 Thank you, Touryu Tamane, for releasing LZ Editor as open source. The diamond cursor, the 2-pane filer, and the PC-98 aesthetic come from the original project and have been reimplemented here in Swift for macOS.
 
