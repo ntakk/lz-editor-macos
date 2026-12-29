@@ -156,7 +156,6 @@ A file passed through `--args` may be blocked by the App Sandbox. Use `open -a` 
 | `macos/Resources/` | `Info.plist` とエンタイトルメント / Bundle metadata and entitlements |
 | `macos/Tests/` | 単体テスト / Unit tests |
 | `macos/scripts/build-app.sh` | `.app` バンドルの作成 / App bundle build script |
-| `src/`, `Cargo.toml` | 元の Rust 実装（比較用に保持）/ Original Rust implementation kept for reference |
 
 ---
 

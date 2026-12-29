@@ -125,7 +125,6 @@ final class AppModel {
     var prefix: PrefixKey = .none
     var statusMessage: String
     var imePreedit = ""
-    var imeActive = false
     var fontSize: CGFloat = Theme.defaultFontSize
     var needScrollToCursor = true
     var lastVisibleLines = 24
@@ -211,10 +210,10 @@ final class AppModel {
         imePreedit = ""
         curSlot().markdownView.toggle()
         if curSlot().markdownView {
-            statusMessage = "Markdown ビューモード [VIEW] (^P / Alt+P / ^K^V で編集へ戻る)"
+            statusMessage = "Markdown ビューモード [VIEW] (^P / Option+P / ^K^V で編集へ戻る)"
         } else {
             needScrollToCursor = true
-            statusMessage = "テキスト編集モード [EDIT] (^P / Alt+P / ^K^V でプレビューへ)"
+            statusMessage = "テキスト編集モード [EDIT] (^P / Option+P / ^K^V でプレビューへ)"
         }
         notify()
     }
@@ -650,7 +649,7 @@ final class AppModel {
             if inView { curSlot().mdScrollY = 1_000_000 } else { curBuf().moveLineEnd(); needScrollToCursor = true }
         case .deleteLine:
             if inView {
-                statusMessage = "ビューモード中は編集できません (^P / Alt+P で編集モードへ)"
+                statusMessage = "ビューモード中は編集できません (^P / Option+P で編集モードへ)"
             } else {
                 curBuf().deleteCurrentLine()
                 needScrollToCursor = true

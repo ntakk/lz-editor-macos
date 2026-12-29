@@ -273,7 +273,6 @@ final class EditorView: NSView, NSTextInputClient {
             markedText = ""
         }
         model?.imePreedit = markedText
-        model?.imeActive = true
         model?.needScrollToCursor = true
         model?.notify()
     }
@@ -281,7 +280,6 @@ final class EditorView: NSView, NSTextInputClient {
     func unmarkText() {
         markedText = ""
         model?.imePreedit = ""
-        model?.imeActive = false
         needsDisplay = true
     }
 

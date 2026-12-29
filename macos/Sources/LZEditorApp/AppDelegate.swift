@@ -1,5 +1,4 @@
 import AppKit
-import LZEditorCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, AppModelDelegate {
     private var window: NSWindow?
