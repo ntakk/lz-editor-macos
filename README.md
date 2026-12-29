@@ -4,6 +4,8 @@
 
 **A VZ Editor-inspired native macOS text editor & 2-pane filer, written in Swift and AppKit.**
 
+> LZ Editor for Mac is an unofficial derivative of the original [LZ Editor](https://github.com/TouryuTamane/lz-editor) by Touryu Tamane. It is unrelated to the original VZ Editor, and its VZ compatibility is partial.
+
 ---
 
 ## Screenshots
@@ -66,8 +68,10 @@
   - **Recording (`Option+Command+R`)**: A red **`● REC`** badge appears while typing, committed IME text, deletions, cursor movement, selections, and clipboard operations are recorded. Undo/Redo is disabled during recording, and an empty recording keeps the previous macro.
   - **Playback & History (`Option+Command+P` / `Option+Command+M`)**: Replay the latest macro, or choose one of the last 10 from the history list. One Undo reverts a whole playback. History lasts until the app quits.
 - **VZ-Compatible Macros (v0.4.0)**  
-  Load a `.DEF` file you provide with `Option+Command+O` and run its macros from the list (`Option+Command+V`) or with the keys the file assigns (`^X`, `^Q X`, `^K X`, `@X` as `Option+X`, and `F1`–`F10`). The interpreter runs 16-bit expressions, control flow, subroutines, waits, key input, editing commands, pop-up menus, and messages. `Command+.` stops a running macro, and one Undo reverts its edits. `VZ.DEF` and other original VZ definition files are not included.
+  Load a `.DEF` file you provide with `Option+Command+O` and run its macros from the list (`Option+Command+V`) or with the keys the file assigns (`^X`, `^Q X`, `^K X`, `@X` as `Option+X`, and `F1`–`F10`). The interpreter runs 16-bit expressions, control flow, subroutines, waits, key input, editing commands, pop-up menus, and messages. `Command+.` stops a running macro, and one Undo reverts its unsaved edits. `VZ.DEF` and other original VZ definition files are not included.
   The DEF files you load are remembered with bookmarks and load again at the next launch; use **ツール > VZ DEF を解除** to drop them. `* F` sets the function key bar labels (with a Shift row), `* C` names commands and binds them to `F1`–`F10` and to the `^Q`, `^K`, and `[ESC]` prefixes, and `* O` sets tab width (`Ta`), line numbers (`Dl`), newline marks (`Dc`), whitespace marks (`Dt`), the EOF mark (`De`), auto-indent (`Ei`), and read-only mode (`RO`). Macros can ask for text with `&g` and confirmation with `&a`, and can jump to a line (`#J`), append to a file (`#A`), and rename the file (`#82`). `Option+Command+E` copies the last keyboard macro in `VZ.DEF` format.
+
+  > **Caution**: VZ macros can overwrite and save files, so use only trusted `.DEF` files. Undo does not reverse a save that has already been written to disk.
 
 - **Go to Line, Append, and Rename (v0.4.0)**  
   Jump to a line with `Command+L` or `Control+Q J`. The File menu appends the buffer to another file and renames the current file; the Tools menu toggles read-only mode and auto-indent.
@@ -206,7 +210,7 @@ A prebuilt `arm64` build for Apple silicon Macs is available on the [GitHub Rele
 
 ### Gatekeeper Note (Ad-hoc Signed Build)
 
-> **Note**: The prebuilt `arm64` app is ad-hoc signed and is not notarized by Apple, so macOS Gatekeeper blocks it the first time you open it. Only continue if you downloaded it from this repository's Releases page.
+> **Caution**: This app is ad-hoc signed and is not notarized by Apple, so macOS Gatekeeper blocks it the first time you open it. Open only builds downloaded from the [official releases of this repository](https://github.com/ntakk/lz-editor-macos/releases).
 
 - **macOS 15 (Sequoia) and later**: Try to open the app once and dismiss the warning. Then open **System Settings > Privacy & Security**, click **Open Anyway** next to the LZ Editor message, and confirm with **Open Anyway**.
 - **macOS 13 (Ventura) and 14 (Sonoma)**: `Control`-click `LZ Editor.app` in Finder, choose **Open**, and then click **Open** in the dialog.
@@ -268,7 +272,7 @@ ditto "../target/macos-native-app/LZ Editor.app" "/Applications/LZ Editor.app"
 - Files larger than 32 MiB are not opened.
 - Markdown and About links open only `http` and `https` URLs.
 - The app does not spawn a shell, and VZ macros cannot run shell or DOS commands.
-- VZ macros save only to files that are already open and use selection panels to open or append to other files. Renaming a file asks you for the new name. A macro stops after 2,000,000 steps without user input.
+- VZ macros can overwrite and save files that are already open, and Undo does not reverse a save already written to disk. Use only trusted `.DEF` files. Macros use selection panels to open or append to other files. Renaming a file asks you for the new name. A macro stops after 2,000,000 steps without user input.
 
 ### Publishing a Release
 
