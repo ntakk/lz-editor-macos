@@ -72,7 +72,7 @@ enum Theme {
     static let maxFontSize: CGFloat = 36
     static let fontSizeStep: CGFloat = 2
     static let appName = "LZ Editor for Mac"
-    static let appVersion = "0.2.0"
+    static let appVersion = "0.3.0"
     static let appRepoURL = "https://github.com/TouryuTamane/lz-editor"
 
     static func lineHeight(for fontSize: CGFloat) -> CGFloat {
