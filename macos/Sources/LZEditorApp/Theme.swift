@@ -1,5 +1,4 @@
 import AppKit
-import CoreText
 
 enum Theme {
     static let bgNavy = NSColor(srgbRed: 8 / 255, green: 24 / 255, blue: 56 / 255, alpha: 1)
@@ -48,7 +47,6 @@ enum Theme {
     static let preeditUnderline = NSColor(srgbRed: 112 / 255, green: 236 / 255, blue: 255 / 255, alpha: 1)
 
     static let menuBarBg = NSColor(srgbRed: 7 / 255, green: 21 / 255, blue: 50 / 255, alpha: 1)
-    static let menuBarHover = NSColor(srgbRed: 20 / 255, green: 56 / 255, blue: 114 / 255, alpha: 1)
     static let menuPopupBg = NSColor(srgbRed: 10 / 255, green: 30 / 255, blue: 70 / 255, alpha: 1)
     static let menuItemHover = NSColor(srgbRed: 26 / 255, green: 74 / 255, blue: 146 / 255, alpha: 1)
     static let menuTextDisabled = NSColor(srgbRed: 74 / 255, green: 108 / 255, blue: 152 / 255, alpha: 1)

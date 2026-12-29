@@ -1,6 +1,6 @@
 # LZ Editor (Swift / AppKit)
 
-Native macOS rewrite of LZ Editor. Behavior follows the existing Rust application: VZ keybindings, diamond cursor, ESC 2-pane filer, multi-buffer editing, Markdown view, and the PC-98 navy UI.
+Native macOS rewrite of LZ Editor. It follows the behavior of the original LZ Editor: VZ keybindings, diamond cursor, ESC 2-pane filer, multi-buffer editing, Markdown view, and the PC-98 navy UI.
 
 ## Build
 

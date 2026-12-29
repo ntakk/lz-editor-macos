@@ -1,5 +1,3 @@
-import Foundation
-
 /// Visual column width of a single Unicode scalar in a monospace editor grid.
 public func charDisplayWidth(_ scalar: Unicode.Scalar) -> Int {
     if scalar == "\t" {

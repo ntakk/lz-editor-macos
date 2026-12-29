@@ -119,7 +119,7 @@ final class MarkdownView: NSView {
         }
         if attr.length == 0 {
             attr.append(NSAttributedString(
-                string: "(空のドキュメント — Ctrl+P / Alt+P / Ctrl+K+V で編集モードへ戻ります)",
+                string: "(空のドキュメント — Ctrl+P / Option+P / Ctrl+K+V で編集モードへ戻ります)",
                 attributes: [
                     .font: Theme.uiFont(size: model.fontSize * 0.9),
                     .foregroundColor: Theme.mdMuted,

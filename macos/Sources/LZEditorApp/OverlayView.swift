@@ -156,7 +156,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
             Ctrl+A / Ctrl+F  単語移動
             Ctrl+Q+S / Ctrl+Q+D  行頭・行末
             Ctrl+Y  行削除    Ctrl+W  バッファ切替
-            Ctrl+P / Alt+P  Markdown 切替
+            Ctrl+P / Option+P  Markdown 切替
             ESC / F9  2画面ファイラー    F10  保存
             """
         }

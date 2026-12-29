@@ -2,7 +2,6 @@ import Foundation
 
 public enum PathSecurityError: Error, Equatable, LocalizedError {
     case invalidName
-    case outsideGrantedScope
     case tooLarge(Int)
     case notRegularFile
     case unreadable
@@ -14,8 +13,6 @@ public enum PathSecurityError: Error, Equatable, LocalizedError {
         switch self {
         case .invalidName:
             return "無効なファイル名です"
-        case .outsideGrantedScope:
-            return "許可されていない場所です"
         case .tooLarge:
             return "ファイルが大きすぎます"
         case .notRegularFile:
@@ -66,23 +63,6 @@ public enum PathSecurity {
             parentPath += "/"
         }
         return childPath == canonicalURL(parent).path || childPath.hasPrefix(parentPath)
-    }
-
-    public static func isRegularFile(_ url: URL) -> Bool {
-        var isDir: ObjCBool = false
-        guard FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) else {
-            return false
-        }
-        if isDir.boolValue {
-            return false
-        }
-        let values = try? url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey])
-        if values?.isSymbolicLink == true {
-            let resolved = canonicalURL(url)
-            let resolvedValues = try? resolved.resourceValues(forKeys: [.isRegularFileKey])
-            return resolvedValues?.isRegularFile == true
-        }
-        return values?.isRegularFile ?? false
     }
 
     public static func fileSize(_ url: URL) throws -> Int {
