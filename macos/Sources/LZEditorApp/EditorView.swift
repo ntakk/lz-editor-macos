@@ -6,6 +6,7 @@ final class EditorView: NSView, NSTextInputClient {
     private var markedText = ""
     private var blinkOn = true
     private var blinkTimer: Timer?
+    private(set) var isDragSelecting = false
 
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
@@ -36,20 +37,19 @@ final class EditorView: NSView, NSTextInputClient {
         Theme.bgNavy.setFill()
         bounds.fill()
 
-        let font = Theme.editorFont(size: model.fontSize)
-        let gutterFont = Theme.editorFont(size: max(model.fontSize * 0.875, 9))
+        let g = geometry(model)
+        let font = g.font
+        let gutterFont = g.gutterFont
         let markerFont = gutterFont
         let buf = model.curBuf()
         let slot = model.curSlot()
         let lineHeight = model.lineHeight
         let totalLines = buf.lines.count
-        let lineDigits = String(max(totalLines, 999)).count
-        let gutterTextW = textSize(String(repeating: "9", count: lineDigits), font: gutterFont).width
-        let gutterPad = min(max(model.fontSize * 1.1, 14), 28)
-        let gutterW = max(gutterTextW + gutterPad, 48)
-        let topPad: CGFloat = 6
-        let leftPad = min(max(model.fontSize * 0.625, 8), 18)
-        let scrollbarW: CGFloat = 12
+        let lineDigits = g.lineDigits
+        let gutterW = g.gutterW
+        let topPad = g.topPad
+        let leftPad = g.leftPad
+        let scrollbarW = g.scrollbarW
 
         let gutterRect = NSRect(x: 0, y: 0, width: gutterW, height: bounds.height)
         Theme.bgGutter.setFill()
@@ -61,12 +61,7 @@ final class EditorView: NSView, NSTextInputClient {
         sep.lineWidth = 1
         sep.stroke()
 
-        let editorRect = NSRect(
-            x: gutterW,
-            y: 0,
-            width: max(bounds.width - gutterW - scrollbarW, 20),
-            height: bounds.height
-        )
+        let editorRect = g.editorRect
         let viewportH = max(editorRect.height - topPad * 2, lineHeight)
         let viewportW = max(editorRect.width - leftPad * 2, 40)
         model.lastVisibleLines = max(Int(viewportH / lineHeight), 1)
@@ -131,7 +126,25 @@ final class EditorView: NSView, NSTextInputClient {
             let textX = editorRect.minX + leftPad - slot.scrollX
             let textY = y + (lineHeight - model.fontSize) * 0.42
             let line = buf.lines[lineIdx]
-            if isCurrent && !preedit.isEmpty {
+            if !(isCurrent && !preedit.isEmpty), let selected = buf.selectedColumns(onLine: lineIdx) {
+                let before = expandTabsForDisplay(substring(line, scalarRange: 0..<selected.range.lowerBound))
+                let middle = expandTabsForDisplay(substring(line, scalarRange: selected.range))
+                let after = expandTabsForDisplay(substring(line, scalarRange: selected.range.upperBound..<scalarCount(line)))
+                let startX = textX + textSize(before, font: font).width
+                let middleW = textSize(middle, font: font).width
+                let newlineW = selected.includesNewline ? textSize("M", font: font).width : 0
+                Theme.selectionBg.setFill()
+                NSRect(x: startX, y: y, width: middleW + newlineW, height: lineHeight).fill()
+                drawText(before, at: NSPoint(x: textX, y: textY), font: font, color: Theme.textWhite)
+                drawText(middle, at: NSPoint(x: startX, y: textY), font: font, color: Theme.selectionFg)
+                let endX = startX + middleW
+                drawText(after, at: NSPoint(x: endX, y: textY), font: font, color: Theme.textWhite)
+                if lineIdx + 1 < totalLines {
+                    let lineEndX = endX + textSize(after, font: font).width
+                    drawText("↵", at: NSPoint(x: lineEndX + 2, y: y + (lineHeight - markerFont.pointSize) / 2), font: markerFont,
+                             color: selected.includesNewline ? Theme.selectionFg : Theme.textCRMark)
+                }
+            } else if isCurrent && !preedit.isEmpty {
                 let beforeDisp = expandTabsForDisplay(substring(line, scalarRange: 0..<buf.cursorCol))
                 let afterDisp = expandTabsForDisplay(substring(line, scalarRange: buf.cursorCol..<scalarCount(line)))
                 var curX = textX
@@ -195,33 +208,51 @@ final class EditorView: NSView, NSTextInputClient {
         }
     }
 
-    override func mouseDown(with event: NSEvent) {
-        window?.makeFirstResponder(self)
-        guard let model, model.openMenu == nil else { return }
-        let point = convert(event.locationInWindow, from: nil)
-        let font = Theme.editorFont(size: model.fontSize)
+    struct Geometry {
+        var font: NSFont
+        var gutterFont: NSFont
+        var lineDigits: Int
+        var gutterW: CGFloat
+        var topPad: CGFloat = 6
+        var leftPad: CGFloat
+        var scrollbarW: CGFloat = 12
+        var editorRect: NSRect
+    }
+
+    func geometry(_ model: AppModel) -> Geometry {
+        let size = model.fontSize
+        let gutterFont = Theme.editorFont(size: max(size * 0.875, 9))
+        let lineDigits = String(max(model.curBuf().lines.count, 999)).count
+        let gutterTextW = textSize(String(repeating: "9", count: lineDigits), font: gutterFont).width
+        let gutterW = max(gutterTextW + min(max(size * 1.1, 14), 28), 48)
+        return Geometry(
+            font: Theme.editorFont(size: size),
+            gutterFont: gutterFont,
+            lineDigits: lineDigits,
+            gutterW: gutterW,
+            leftPad: min(max(size * 0.625, 8), 18),
+            editorRect: NSRect(x: gutterW, y: 0, width: max(bounds.width - gutterW - 12, 20), height: bounds.height)
+        )
+    }
+
+    /// The caret position nearest to a point in view coordinates.
+    func textPosition(at point: NSPoint, model: AppModel) -> TextPosition {
+        let g = geometry(model)
         let buf = model.curBuf()
         let slot = model.curSlot()
-        let lineDigits = String(max(buf.lines.count, 999)).count
-        let gutterFont = Theme.editorFont(size: max(model.fontSize * 0.875, 9))
-        let gutterW = max(textSize(String(repeating: "9", count: lineDigits), font: gutterFont).width + min(max(model.fontSize * 1.1, 14), 28), 48)
-        let leftPad = min(max(model.fontSize * 0.625, 8), 18)
-        let topPad: CGFloat = 6
-        if point.x < gutterW { return }
-        let relY = point.y - topPad + slot.scrollY
-        let targetLine = min(max(Int(relY / model.lineHeight), 0), buf.lines.count - 1)
-        let clickX = max(point.x - gutterW - leftPad + slot.scrollX, 0)
-        let line = buf.lines[targetLine]
+        let relY = point.y - g.topPad + slot.scrollY
+        let lineIdx = min(max(Int(floor(relY / model.lineHeight)), 0), buf.lines.count - 1)
+        let clickX = max(point.x - g.gutterW - g.leftPad + slot.scrollX, 0)
+        var acc = ""
         var bestCol = 0
         var bestDist = clickX
-        var acc = ""
-        for (idx, scalar) in line.unicodeScalars.enumerated() {
+        for (idx, scalar) in buf.lines[lineIdx].unicodeScalars.enumerated() {
             if scalar == "\t" {
                 acc += "    "
             } else {
                 acc.unicodeScalars.append(scalar)
             }
-            let w = textSize(acc, font: font).width
+            let w = textSize(acc, font: g.font).width
             let dist = abs(w - clickX)
             if dist < bestDist {
                 bestDist = dist
@@ -231,9 +262,42 @@ final class EditorView: NSView, NSTextInputClient {
                 break
             }
         }
+        return TextPosition(line: lineIdx, col: bestCol)
+    }
+
+    override func resetCursorRects() {
+        guard let model, model.openMenu == nil, case .none = model.overlay else { return }
+        addCursorRect(geometry(model).editorRect, cursor: .iBeam)
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self)
+        guard let model, model.openMenu == nil, case .none = model.overlay else { return }
+        let point = convert(event.locationInWindow, from: nil)
+        guard geometry(model).editorRect.contains(point) else { return }
         model.prefix = .none
-        buf.setCursor(line: targetLine, col: bestCol)
+        let buf = model.curBuf()
+        buf.moveCursor(to: textPosition(at: point, model: model), extendingSelection: event.modifierFlags.contains(.shift))
+        buf.beginSelection()
+        isDragSelecting = true
         model.notify()
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard isDragSelecting, let model else { return }
+        NSCursor.iBeam.set()
+        let point = convert(event.locationInWindow, from: nil)
+        model.curBuf().moveCursor(to: textPosition(at: point, model: model), extendingSelection: true)
+        model.needScrollToCursor = true
+        model.notify()
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard isDragSelecting else { return }
+        isDragSelecting = false
+        if let buf = model?.curBuf(), !buf.hasSelection {
+            buf.clearSelection()
+        }
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -305,11 +369,13 @@ final class EditorView: NSView, NSTextInputClient {
 
     func firstRect(forCharacterRange range: NSRange, actualRange: NSRangePointer?) -> NSRect {
         guard let model, let window else { return .zero }
-        let font = Theme.editorFont(size: model.fontSize)
+        let g = geometry(model)
         let buf = model.curBuf()
+        let slot = model.curSlot()
         let before = expandTabsForDisplay(substring(buf.currentLineStr(), scalarRange: 0..<buf.cursorCol))
-        let x = textSize(before, font: font).width
-        let local = NSRect(x: 60 + x, y: CGFloat(buf.cursorLine) * model.lineHeight, width: 8, height: model.lineHeight)
+        let x = g.gutterW + g.leftPad + textSize(before, font: g.font).width - slot.scrollX
+        let y = g.topPad + CGFloat(buf.cursorLine) * model.lineHeight - slot.scrollY
+        let local = NSRect(x: x, y: y, width: 8, height: model.lineHeight)
         let winRect = convert(local, to: nil)
         return window.convertToScreen(winRect)
     }

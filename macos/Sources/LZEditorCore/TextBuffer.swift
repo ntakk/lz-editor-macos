@@ -52,6 +52,7 @@ public final class TextBuffer {
     public var revision: UInt64
     public var encoding: String
     public var lineEnding: String
+    var selectionAnchor: TextPosition?
 
     private var preferredVisualCol: Int?
     private var undoStack: [UndoSnapshot] = []
@@ -299,6 +300,7 @@ public final class TextBuffer {
         }
         pushUndoSnapshot()
         preferredVisualCol = nil
+        removeSelection()
         let normalized = text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
         let parts = normalized.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
         if let first = parts.first {
@@ -319,12 +321,42 @@ public final class TextBuffer {
     public func insertNewline() {
         pushUndoSnapshot()
         preferredVisualCol = nil
+        removeSelection()
         insertNewlineInternal()
         dirty = true
         revision &+= 1
     }
 
+    @discardableResult
+    public func deleteSelection() -> Bool {
+        guard hasSelection else {
+            clearSelection()
+            return false
+        }
+        pushUndoSnapshot()
+        preferredVisualCol = nil
+        removeSelection()
+        dirty = true
+        revision &+= 1
+        return true
+    }
+
+    private func removeSelection() {
+        guard let range = selection else {
+            clearSelection()
+            return
+        }
+        let (s, e) = (range.start, range.end)
+        let head = substring(lines[s.line], scalarRange: 0..<s.col)
+        let tail = substring(lines[e.line], scalarRange: e.col..<lineScalarLen(e.line))
+        lines.replaceSubrange(s.line...e.line, with: [head + tail])
+        cursorLine = s.line
+        cursorCol = s.col
+        clearSelection()
+    }
+
     public func backspace() {
+        if deleteSelection() { return }
         preferredVisualCol = nil
         if cursorCol > 0 {
             pushUndoSnapshot()
@@ -348,6 +380,7 @@ public final class TextBuffer {
     }
 
     public func deleteCharAtCursor() {
+        if deleteSelection() { return }
         preferredVisualCol = nil
         let len = lineScalarLen(cursorLine)
         if cursorCol < len {
@@ -368,6 +401,7 @@ public final class TextBuffer {
     }
 
     public func deleteCurrentLine() {
+        clearSelection()
         preferredVisualCol = nil
         if lines.count == 1 {
             if !lines[0].isEmpty {
@@ -421,6 +455,7 @@ public final class TextBuffer {
         cursorLine = snapshot.cursorLine
         cursorCol = snapshot.cursorCol
         dirty = snapshot.dirty
+        clearSelection()
         preferredVisualCol = nil
         revision &+= 1
     }

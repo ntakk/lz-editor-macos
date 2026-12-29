@@ -46,14 +46,17 @@ final class OverlayView: NSView, NSTextFieldDelegate {
 
     override func layout() {
         super.layout()
-        let w: CGFloat = 460
-        let h: CGFloat = 220
+        var isHelp = false
+        if case .help? = model?.overlay { isHelp = true }
+        let w: CGFloat = isHelp ? 540 : 460
+        let bodyH: CGFloat = isHelp ? 170 : 90
+        let h: CGFloat = isHelp ? bodyH + 100 : 220
         panel.frame = NSRect(x: (bounds.width - w) / 2, y: (bounds.height - h) / 2, width: w, height: h)
         titleLabel.frame = NSRect(x: 16, y: 14, width: w - 32, height: 22)
-        bodyLabel.frame = NSRect(x: 16, y: 42, width: w - 32, height: 90)
+        bodyLabel.frame = NSRect(x: 16, y: 42, width: w - 32, height: bodyH)
         input.frame = NSRect(x: 16, y: 132, width: w - 32, height: 24)
-        okButton.frame = NSRect(x: w - 220, y: 172, width: 96, height: 28)
-        cancelButton.frame = NSRect(x: w - 116, y: 172, width: 100, height: 28)
+        okButton.frame = NSRect(x: w - 220, y: h - 48, width: 96, height: 28)
+        cancelButton.frame = NSRect(x: w - 116, y: h - 48, width: 100, height: 28)
     }
 
     func syncField() {
@@ -158,6 +161,11 @@ final class OverlayView: NSView, NSTextFieldDelegate {
             Ctrl+Y  行削除    Ctrl+W  バッファ切替
             Ctrl+P / Option+P  Markdown 切替
             ESC / F9  2画面ファイラー    F10  保存
+            Shift+矢印 / ドラッグ / Shift+クリック  範囲選択
+            ⌥+←→  単語移動    ⌘+矢印  行頭行末・先頭末尾
+            ⌘A  すべて選択    ⌘C / ⌘X / ⌘V  コピー・切り取り・貼り付け
+            ⌘Z / ⇧⌘Z  元に戻す・やり直す
+            ⌘N / ⌘O / ⌘S  新規・開く・保存
             """
         }
         return """

@@ -29,6 +29,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/${BIN_NAME}"
 cp "$ROOT/Resources/Info.plist" "$APP/Contents/Info.plist"
+cp "$REPO/LICENSE" "$APP/Contents/Resources/LICENSE"
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/lz-editor-native.XXXXXX")"
 cleanup() { rm -rf "$WORK"; }

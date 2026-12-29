@@ -77,6 +77,7 @@ final class RootView: NSView {
         bufferStrip.needsDisplay = true
         fkeyBar.needsDisplay = true
         editorView.needsDisplay = true
+        window?.invalidateCursorRects(for: editorView)
         filerView.needsDisplay = true
         markdownView.reload()
         refreshVisibility()
@@ -359,7 +360,7 @@ final class RootView: NSView {
         }
     }
 
-    private func handleKey(_ event: NSEvent) -> Bool {
+    func handleKey(_ event: NSEvent) -> Bool {
         if editorView.hasMarkedText() {
             return false
         }
@@ -368,7 +369,7 @@ final class RootView: NSView {
         } else {
             return handleOverlayKey(event)
         }
-        if model.openMenu != nil {
+        if model.openMenu != nil && !event.modifierFlags.contains(.command) {
             return handleMenuKey(event)
         }
         switch model.mode {
@@ -457,9 +458,10 @@ final class RootView: NSView {
 
     private func handleEditorKey(_ event: NSEvent) -> Bool {
         let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
-        let ctrl = event.modifierFlags.contains(.control) || event.modifierFlags.contains(.command)
-        let alt = event.modifierFlags.contains(.option)
-        let shift = event.modifierFlags.contains(.shift)
+        let flags = event.modifierFlags
+        let ctrl = flags.contains(.control)
+        let alt = flags.contains(.option)
+        let shift = flags.contains(.shift)
         let inView = model.isMarkdownView()
 
         if let f = functionKey(event) {
@@ -495,6 +497,10 @@ final class RootView: NSView {
 
         if handleZoom(event) { return true }
 
+        if flags.contains(.command) {
+            return handleCommandKey(event, chars: chars, shift: shift, inView: inView)
+        }
+
         if alt && !ctrl && chars == "p" {
             model.toggleMarkdownView()
             return true
@@ -504,27 +510,31 @@ final class RootView: NSView {
             return handlePrefix(chars, inView: inView)
         }
 
+        func move(_ m: CursorMove) {
+            model.moveCursor(m, extendingSelection: false)
+        }
+
         if ctrl && !alt {
             switch chars {
             case "p":
                 model.toggleMarkdownView(); return true
             case "e":
-                if inView { markdownView.scrollBy(-model.lineHeight * 2.5) } else { model.curBuf().moveUp(); model.needScrollToCursor = true; model.notify() }
+                if inView { markdownView.scrollBy(-model.lineHeight * 2.5) } else { move(.up) }
                 return true
             case "s":
-                if !inView { model.curBuf().moveLeft(); model.needScrollToCursor = true; model.notify() }
+                if !inView { move(.left) }
                 return true
             case "d":
-                if !inView { model.curBuf().moveRight(); model.needScrollToCursor = true; model.notify() }
+                if !inView { move(.right) }
                 return true
             case "x":
-                if inView { markdownView.scrollBy(model.lineHeight * 2.5) } else { model.curBuf().moveDown(); model.needScrollToCursor = true; model.notify() }
+                if inView { markdownView.scrollBy(model.lineHeight * 2.5) } else { move(.down) }
                 return true
             case "a":
-                if !inView { model.curBuf().moveWordLeft(); model.needScrollToCursor = true; model.notify() }
+                if !inView { move(.wordLeft) }
                 return true
             case "f":
-                if !inView { model.curBuf().moveWordRight(); model.needScrollToCursor = true; model.notify() }
+                if !inView { move(.wordRight) }
                 return true
             case "w":
                 model.switchBufferStep(shift ? -1 : 1); return true
@@ -551,7 +561,7 @@ final class RootView: NSView {
                 model.notify()
                 return true
             case "r":
-                if inView { markdownView.scrollBy(-model.lineHeight * 8) } else { model.curBuf().movePageUp(model.lastVisibleLines); model.needScrollToCursor = true; model.notify() }
+                if inView { markdownView.scrollBy(-model.lineHeight * 8) } else { move(.pageUp(model.lastVisibleLines)) }
                 return true
             case "v":
                 if !inView { model.menuPaste() }
@@ -559,7 +569,7 @@ final class RootView: NSView {
             case "c":
                 if model.prefix == .ctrlQ {
                     model.prefix = .none
-                    if inView { model.curSlot().mdScrollY = 1_000_000 } else { model.curBuf().moveDocEnd(); model.needScrollToCursor = true }
+                    if inView { model.curSlot().mdScrollY = 1_000_000 } else { model.curBuf().move(.docEnd, extendingSelection: false); model.needScrollToCursor = true }
                     model.statusMessage = "ファイル末尾へ移動 (^Q^C)"
                     model.notify()
                 } else {
@@ -568,6 +578,19 @@ final class RootView: NSView {
                 return true
             default:
                 break
+            }
+        }
+
+        if alt && !ctrl && !inView {
+            let m: CursorMove?
+            switch event.keyCode {
+            case 123: m = .wordLeft
+            case 124: m = .wordRight
+            default: m = nil
+            }
+            if let m {
+                model.moveCursor(m, extendingSelection: shift)
+                return true
             }
         }
 
@@ -583,15 +606,23 @@ final class RootView: NSView {
                 default: break
                 }
             } else {
+                let m: CursorMove?
                 switch event.keyCode {
-                case 126: model.curBuf().moveUp(); model.needScrollToCursor = true; model.notify(); return true
-                case 125: model.curBuf().moveDown(); model.needScrollToCursor = true; model.notify(); return true
-                case 123: model.curBuf().moveLeft(); model.needScrollToCursor = true; model.notify(); return true
-                case 124: model.curBuf().moveRight(); model.needScrollToCursor = true; model.notify(); return true
-                case 115: model.curBuf().moveLineStart(); model.needScrollToCursor = true; model.notify(); return true
-                case 119: model.curBuf().moveLineEnd(); model.needScrollToCursor = true; model.notify(); return true
-                case 116: model.curBuf().movePageUp(model.lastVisibleLines); model.needScrollToCursor = true; model.notify(); return true
-                case 121: model.curBuf().movePageDown(model.lastVisibleLines); model.needScrollToCursor = true; model.notify(); return true
+                case 126: m = .up
+                case 125: m = .down
+                case 123: m = .left
+                case 124: m = .right
+                case 115: m = .lineStart
+                case 119: m = .lineEnd
+                case 116: m = .pageUp(model.lastVisibleLines)
+                case 121: m = .pageDown(model.lastVisibleLines)
+                default: m = nil
+                }
+                if let m {
+                    model.moveCursor(m, extendingSelection: shift)
+                    return true
+                }
+                switch event.keyCode {
                 case 36: model.curBuf().insertNewline(); model.needScrollToCursor = true; model.notify(); return true
                 case 51: model.curBuf().backspace(); model.needScrollToCursor = true; model.notify(); return true
                 case 117: model.curBuf().deleteCharAtCursor(); model.needScrollToCursor = true; model.notify(); return true
@@ -603,6 +634,51 @@ final class RootView: NSView {
         return false
     }
 
+    /// macOS-standard Command shortcuts. Control stays reserved for VZ operations.
+    private func handleCommandKey(_ event: NSEvent, chars: String, shift: Bool, inView: Bool) -> Bool {
+        if event.modifierFlags.contains(.control) || event.modifierFlags.contains(.option) { return false }
+        model.prefix = .none
+        if model.openMenu != nil {
+            model.openMenu = nil
+            model.notify()
+        }
+
+        let m: CursorMove?
+        switch event.keyCode {
+        case 123: m = .lineStart
+        case 124: m = .lineEnd
+        case 126: m = .docStart
+        case 125: m = .docEnd
+        default: m = nil
+        }
+        if let m {
+            if inView {
+                if m == .docStart { model.curSlot().mdScrollY = 0; markdownView.reload() }
+                if m == .docEnd { model.curSlot().mdScrollY = 1_000_000; markdownView.reload() }
+            } else {
+                model.moveCursor(m, extendingSelection: shift)
+            }
+            return true
+        }
+
+        let action: MenuAction
+        switch (chars, shift) {
+        case ("a", false): action = .selectAll
+        case ("c", false): action = .copy
+        case ("x", false): action = .cut
+        case ("v", false): action = .paste
+        case ("z", false): action = .undo
+        case ("z", true): action = .redo
+        case ("s", false): action = .saveFile
+        case ("s", true): action = .saveAs
+        case ("n", false): action = .newBuffer
+        case ("o", false): action = .openFile
+        default: return false
+        }
+        model.executeMenuAction(action)
+        return true
+    }
+
     private func handlePrefix(_ chars: String, inView: Bool) -> Bool {
         let prefix = model.prefix
         model.prefix = .none
@@ -610,16 +686,16 @@ final class RootView: NSView {
         case .ctrlQ:
             switch chars {
             case "s":
-                if !inView { model.curBuf().moveLineStart(); model.needScrollToCursor = true }
+                if !inView { model.curBuf().move(.lineStart, extendingSelection: false); model.needScrollToCursor = true }
                 model.statusMessage = "行頭へ移動 (^Q^S)"
             case "d":
-                if !inView { model.curBuf().moveLineEnd(); model.needScrollToCursor = true }
+                if !inView { model.curBuf().move(.lineEnd, extendingSelection: false); model.needScrollToCursor = true }
                 model.statusMessage = "行末へ移動 (^Q^D)"
             case "r":
-                if inView { model.curSlot().mdScrollY = 0 } else { model.curBuf().moveDocStart(); model.needScrollToCursor = true }
+                if inView { model.curSlot().mdScrollY = 0 } else { model.curBuf().move(.docStart, extendingSelection: false); model.needScrollToCursor = true }
                 model.statusMessage = "ファイル先頭へ移動 (^Q^R)"
             case "c":
-                if inView { model.curSlot().mdScrollY = 1_000_000 } else { model.curBuf().moveDocEnd(); model.needScrollToCursor = true }
+                if inView { model.curSlot().mdScrollY = 1_000_000 } else { model.curBuf().move(.docEnd, extendingSelection: false); model.needScrollToCursor = true }
                 model.statusMessage = "ファイル末尾へ移動 (^Q^C)"
             default:
                 model.statusMessage = "未定義の ^Q コマンド: \(chars)"
@@ -644,7 +720,7 @@ final class RootView: NSView {
 
     private func handleFilerKey(_ event: NSEvent) -> Bool {
         let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
-        let ctrl = event.modifierFlags.contains(.control) || event.modifierFlags.contains(.command)
+        let ctrl = event.modifierFlags.contains(.control)
         let alt = event.modifierFlags.contains(.option)
 
         if let f = functionKey(event) {
@@ -672,6 +748,15 @@ final class RootView: NSView {
             return true
         }
         if handleZoom(event) { return true }
+        if event.modifierFlags.contains(.command) {
+            let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            guard flags == [.command] else { return false }
+            switch chars {
+            case "n": model.newEmptyBuffer(); return true
+            case "o": model.triggerOpen(); return true
+            default: return false
+            }
+        }
         if ctrl && !alt {
             switch chars {
             case "e": model.filer.activePane().moveUp(); model.notify(); return true
