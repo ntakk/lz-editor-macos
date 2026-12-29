@@ -125,6 +125,7 @@ final class AppModel {
     var buffers: [BufferSlot]
     weak var previousSlot: BufferSlot?
     var picker: ListPicker?
+    var unmappableHandler: ((TextBuffer, [Unicode.Scalar]) -> UnmappableChoice)?
 
     var activeBuf = 0 {
         willSet {
@@ -415,8 +416,11 @@ final class AppModel {
         BookmarkStore.shared.startAccessing(url)
         BookmarkStore.shared.startAccessing(url.deletingLastPathComponent())
         do {
-            try curBuf().save(to: url)
-            statusMessage = "保存しました: \(url.path)"
+            if try writeBuffer(curBuf(), to: url) {
+                statusMessage = "保存しました (\(curBuf().encoding)): \(url.path)"
+            } else {
+                statusMessage = "保存をキャンセルしました"
+            }
         } catch {
             statusMessage = "保存エラー: \(error.localizedDescription)"
         }
@@ -637,7 +641,11 @@ final class AppModel {
             BookmarkStore.shared.startAccessing(url)
             BookmarkStore.shared.startAccessing(url.deletingLastPathComponent())
             do {
-                try buffer.save(to: url)
+                guard try writeBuffer(buffer, to: url) else {
+                    statusMessage = "保存をキャンセルしたため、終了しませんでした"
+                    notify()
+                    return false
+                }
             } catch {
                 let alert = NSAlert()
                 alert.alertStyle = .critical

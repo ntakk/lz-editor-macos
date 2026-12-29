@@ -259,7 +259,7 @@ final class RootView: NSView {
                 addLabel(model.prefix == .ctrlQ ? "^Q-" : "^K-", to: statusBar, frame: NSRect(x: messageX, y: 6, width: 34, height: 18), font: font, color: Theme.statusBadgeFg, bg: Theme.textAmber)
                 messageX += 40
             }
-            let rightReserve: CGFloat = 326
+            let rightReserve: CGFloat = 368
             addLabel(
                 truncateDisplayRight(model.statusMessage, maxCols: max(Int((bounds.width - messageX - rightReserve) / 8), 12)),
                 to: statusBar,
@@ -269,9 +269,14 @@ final class RootView: NSView {
             )
             let pos = model.curSlot().markdownView
                 ? "全\(model.curBuf().lines.count)行 [VIEW]"
-                : String(format: "Ln %4d/%-4d  Col %3d", model.curBuf().displayLineNum(), model.curBuf().lines.count, model.curBuf().displayColNum())
-            addLabel(pos, to: statusBar, frame: NSRect(x: bounds.width - 220, y: 6, width: 216, height: 18), font: font, color: Theme.textCyan)
-            addFontControls(originX: bounds.width - 322)
+                : String(format: "Ln %3d/%-4d Col %3d", model.curBuf().displayLineNum(), model.curBuf().lines.count, model.curBuf().displayColNum())
+            addLabel(pos, to: statusBar, frame: NSRect(x: bounds.width - 200, y: 6, width: 196, height: 18), font: font, color: Theme.textCyan)
+            let isSJIS = model.curBuf().encoding == TextEncoding.shiftJIS
+            addLabel(isSJIS ? "SJIS" : "UTF-8", to: statusBar, frame: NSRect(x: bounds.width - 260, y: 6, width: 54, height: 18),
+                     font: Theme.editorFont(size: 12.5), color: isSJIS ? Theme.textAmber : Theme.textDimCyan)
+            statusBar.subviews.last?.identifier = NSUserInterfaceItemIdentifier("encodingLabel")
+            statusBar.subviews.last?.toolTip = "文字コード: \(model.curBuf().encoding)"
+            addFontControls(originX: bounds.width - 364)
         } else {
             addLabel("LZ FILER", to: statusBar, frame: NSRect(x: 10, y: 6, width: 78, height: 18), font: Theme.editorFont(size: 13), color: Theme.statusBadgeFg, bg: Theme.statusBadgeFilerBg)
             addLabel("編集中:\(model.buffers.count)件 (\(model.curBuf().displayName()))", to: statusBar, frame: NSRect(x: 96, y: 6, width: 220, height: 18), font: font, color: Theme.textWhite)
