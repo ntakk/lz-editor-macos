@@ -23,5 +23,10 @@ let package = Package(
             dependencies: ["LZEditorCore"],
             path: "Tests/LZEditorCoreTests"
         ),
+        .testTarget(
+            name: "LZEditorAppTests",
+            dependencies: ["LZEditorApp", "LZEditorCore"],
+            path: "Tests/LZEditorAppTests"
+        ),
     ]
 )
