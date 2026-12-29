@@ -1,4 +1,5 @@
 import AppKit
+import LZEditorCore
 
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMenuItemValidation, AppModelDelegate {
     private var window: NSWindow?
@@ -59,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let initial = pendingOpenURLs.first ?? cliFiles.first
         let model = AppModel(initialFile: initial)
         self.model = model
+        model.loadSettings(SettingsStore())
         model.delegate = self
 
         let window = NSWindow(
@@ -77,6 +79,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         model.window = window
         self.window = window
         self.rootView = root
+        model.fitWindowToGrid()
+        window.center()
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         root.refresh()
@@ -212,6 +216,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func menuCopy(_ sender: Any?) { edit(#selector(NSText.copy(_:))) { $0.menuCopy() } }
     @objc func menuPaste(_ sender: Any?) { edit(#selector(NSText.paste(_:))) { $0.menuPaste() } }
     @objc func menuSelectAll(_ sender: Any?) { edit(#selector(NSText.selectAll(_:))) { $0.menuSelectAll() } }
+    @objc func menuSettings(_ sender: Any?) { model?.showSettings() }
     @objc func menuFind(_ sender: Any?) { runSearch { $0.openSearch(replace: false) } }
     @objc func menuReplace(_ sender: Any?) { runSearch { $0.openSearch(replace: true) } }
     @objc func menuFindNext(_ sender: Any?) { runSearch { $0.findNext() } }
@@ -246,6 +251,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: "\(Theme.appName) について", action: #selector(menuAbout(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        addCommandItem(appMenu, "設定...", #selector(menuSettings(_:)), ",")
         appMenu.addItem(.separator())
         let quit = appMenu.addItem(withTitle: "終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         quit.keyEquivalentModifierMask = [.command]

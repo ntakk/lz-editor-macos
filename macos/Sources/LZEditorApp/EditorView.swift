@@ -51,15 +51,17 @@ final class EditorView: NSView, NSTextInputClient {
         let leftPad = g.leftPad
         let scrollbarW = g.scrollbarW
 
-        let gutterRect = NSRect(x: 0, y: 0, width: gutterW, height: bounds.height)
-        Theme.bgGutter.setFill()
-        gutterRect.fill()
-        Theme.gutterSep.setStroke()
-        let sep = NSBezierPath()
-        sep.move(to: NSPoint(x: gutterW, y: 0))
-        sep.line(to: NSPoint(x: gutterW, y: bounds.height))
-        sep.lineWidth = 1
-        sep.stroke()
+        let settings = model.settings
+        if settings.showLineNumbers {
+            Theme.bgGutter.setFill()
+            NSRect(x: 0, y: 0, width: gutterW, height: bounds.height).fill()
+            Theme.gutterSep.setStroke()
+            let sep = NSBezierPath()
+            sep.move(to: NSPoint(x: gutterW, y: 0))
+            sep.line(to: NSPoint(x: gutterW, y: bounds.height))
+            sep.lineWidth = 1
+            sep.stroke()
+        }
 
         let editorRect = g.editorRect
         let viewportH = max(editorRect.height - topPad * 2, lineHeight)
@@ -119,14 +121,16 @@ final class EditorView: NSView, NSTextInputClient {
                 Theme.bgActiveLine.setFill()
                 NSRect(x: editorRect.minX, y: y, width: editorRect.width, height: lineHeight).fill()
             }
-            let num = String(format: "%\(lineDigits)d", lineIdx + 1)
-            let numSize = textSize(num, font: gutterFont)
-            drawText(
-                num,
-                at: NSPoint(x: gutterW - 8 - numSize.width, y: y + (lineHeight - numSize.height) / 2),
-                font: gutterFont,
-                color: isCurrent ? Theme.textCyan : Theme.textDimCyan
-            )
+            if settings.showLineNumbers {
+                let num = String(format: "%\(lineDigits)d", lineIdx + 1)
+                let numSize = textSize(num, font: gutterFont)
+                drawText(
+                    num,
+                    at: NSPoint(x: gutterW - 8 - numSize.width, y: y + (lineHeight - numSize.height) / 2),
+                    font: gutterFont,
+                    color: isCurrent ? Theme.textCyan : Theme.textDimCyan
+                )
+            }
 
             let textX = editorRect.minX + leftPad - slot.scrollX
             let textY = y + (lineHeight - model.fontSize) * 0.42
@@ -156,7 +160,7 @@ final class EditorView: NSView, NSTextInputClient {
                 drawText(middle, at: NSPoint(x: startX, y: textY), font: font, color: Theme.selectionFg)
                 let endX = startX + middleW
                 drawText(after, at: NSPoint(x: endX, y: textY), font: font, color: Theme.textWhite)
-                if lineIdx + 1 < totalLines {
+                if settings.showNewlines && lineIdx + 1 < totalLines {
                     let lineEndX = endX + textSize(after, font: font).width
                     drawText("↵", at: NSPoint(x: lineEndX + 2, y: y + (lineHeight - markerFont.pointSize) / 2), font: markerFont,
                              color: selected.includesNewline ? Theme.selectionFg : Theme.textCRMark)
@@ -184,15 +188,23 @@ final class EditorView: NSView, NSTextInputClient {
                     drawText(afterDisp, at: NSPoint(x: curX, y: textY), font: font, color: Theme.textWhite)
                     curX += textSize(afterDisp, font: font).width
                 }
-                if lineIdx + 1 < totalLines {
+                if settings.showNewlines && lineIdx + 1 < totalLines {
                     drawText("↵", at: NSPoint(x: curX + 2, y: y + (lineHeight - markerFont.pointSize) / 2), font: markerFont, color: Theme.textCRMark)
                 }
             } else {
                 let disp = expandTabsForDisplay(line)
                 drawText(disp, at: NSPoint(x: textX, y: textY), font: font, color: Theme.textWhite)
-                if lineIdx + 1 < totalLines {
+                if settings.showNewlines && lineIdx + 1 < totalLines {
                     let endX = textX + textSize(disp, font: font).width
                     drawText("↵", at: NSPoint(x: endX + 2, y: y + (lineHeight - markerFont.pointSize) / 2), font: markerFont, color: Theme.textCRMark)
+                }
+            }
+            if settings.showWhitespace && !(isCurrent && !preedit.isEmpty) {
+                let selected = buf.selectedColumns(onLine: lineIdx)?.range
+                for mark in whitespaceMarkers(in: line) {
+                    let inSelection = selected?.contains(mark.col) == true
+                    drawText(mark.marker, at: NSPoint(x: textX + width(line, upTo: mark.col), y: y + (lineHeight - markerFont.pointSize) / 2),
+                             font: markerFont, color: inSelection ? Theme.selectionFg : Theme.textCRMark)
                 }
             }
         }
@@ -251,7 +263,7 @@ final class EditorView: NSView, NSTextInputClient {
         let gutterFont = Theme.editorFont(size: max(size * 0.875, 9))
         let lineDigits = String(max(model.curBuf().lines.count, 999)).count
         let gutterTextW = textSize(String(repeating: "9", count: lineDigits), font: gutterFont).width
-        let gutterW = max(gutterTextW + min(max(size * 1.1, 14), 28), 48)
+        let gutterW = model.settings.showLineNumbers ? max(gutterTextW + min(max(size * 1.1, 14), 28), 48) : 0
         return Geometry(
             font: Theme.editorFont(size: size),
             gutterFont: gutterFont,
