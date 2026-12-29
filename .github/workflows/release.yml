@@ -4,90 +4,121 @@ on:
   push:
     tags:
       - "v*"
+  # Run on a v* tag to retry publishing. On a branch this only builds an artifact.
   workflow_dispatch:
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  build:
-    name: Build (${{ matrix.arch }})
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: ubuntu-latest
-            arch: x86_64
-            asset_name: lz-linux-x86_64
-          - runner: ubuntu-24.04-arm
-            arch: aarch64
-            asset_name: lz-linux-aarch64
+  release:
+    name: Build and release macOS app
+    runs-on: macos-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install Rust toolchain
-        uses: dtolnay/rust-toolchain@stable
+      - name: Show toolchain
+        run: |
+          xcodebuild -version
+          swift --version
 
-      - name: Cache Cargo registry & build artifacts
-        uses: Swatinem/rust-cache@v2
-
-      - name: Install packaging tools (cargo-deb & cargo-generate-rpm)
-        uses: taiki-e/install-action@cargo-binstall
-
-      - name: Install cargo-deb and cargo-generate-rpm
-        run: cargo binstall --no-confirm cargo-deb cargo-generate-rpm
+      - name: Check version
+        run: |
+          VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' macos/Resources/Info.plist)"
+          if [[ "$GITHUB_REF_TYPE" == "tag" && "$GITHUB_REF_NAME" != "v${VERSION}" ]]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match app version ${VERSION} (expected v${VERSION})."
+            exit 1
+          fi
+          echo "VERSION=${VERSION}" >> "$GITHUB_ENV"
 
       - name: Run unit tests
-        run: cargo test
+        working-directory: macos
+        run: swift test
 
-      - name: Build release binary
-        run: cargo build --release
+      - name: Build app bundle
+        working-directory: macos
+        run: ./scripts/build-app.sh
 
-      - name: Build .deb and .rpm packages
+      - name: Package app
         run: |
+          APP="$GITHUB_WORKSPACE/target/macos-native-app/LZ Editor.app"
+          ARCH="$(lipo -archs "$APP/Contents/MacOS/LZEditor" | tr ' ' '-')"
+          ZIP="LZ-Editor-${VERSION}-macos-${ARCH}.zip"
           mkdir -p dist
-          cp target/release/lz "dist/${{ matrix.asset_name }}"
-          chmod +x "dist/${{ matrix.asset_name }}"
-          cargo deb --no-build --no-strip -o dist/
-          cargo generate-rpm -o dist/
-          (cd dist && sha256sum "${{ matrix.asset_name }}" *.deb *.rpm > "${{ matrix.arch }}.sha256")
+
+          # ditto keeps the bundle's code signature and resource metadata intact.
+          ditto -c -k --keepParent "$APP" "dist/${ZIP}"
+
+          VERIFY="$(mktemp -d)"
+          ditto -x -k "dist/${ZIP}" "$VERIFY"
+          codesign --verify --deep --strict --verbose=2 "$VERIFY/LZ Editor.app"
+
+          (cd dist && shasum -a 256 "$ZIP" > "${ZIP}.sha256")
+          echo "ZIP=${ZIP}" >> "$GITHUB_ENV"
           ls -lh dist/
 
       - name: Upload artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: release-${{ matrix.arch }}
+          name: release-macos
           path: dist/*
 
-  release:
-    name: Publish GitHub Release
-    needs: build
-    runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v')
-
-    steps:
-      - name: Download all release artifacts
-        uses: actions/download-artifact@v4
-        with:
-          path: artifacts
-          merge-multiple: true
-
-      - name: Combine SHA256SUMS
+      - name: Publish GitHub Release
+        if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
-          cd artifacts
-          cat *.sha256 > SHA256SUMS.txt
-          rm -f *.sha256
-          ls -lh
+          set -euo pipefail
+          TAG="$GITHUB_REF_NAME"
+          ASSETS=("dist/${ZIP}" "dist/${ZIP}.sha256")
 
-      - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
-        with:
-          generate_release_notes: true
-          files: |
-            artifacts/lz-linux-*
-            artifacts/*.deb
-            artifacts/*.rpm
-            artifacts/SHA256SUMS.txt
+          # Listing includes draft releases, which the by-tag endpoint does not return.
+          release_id() {
+            gh api --paginate "repos/${GH_REPO}/releases" \
+              --jq ".[] | select(.tag_name == \"${TAG}\") | .id"
+          }
+
+          ID="$(release_id)"
+
+          if [[ -z "$ID" ]]; then
+            # Pass the assets at creation so the release is published complete.
+            if gh release create "$TAG" "${ASSETS[@]}" \
+              --verify-tag --title "LZ Editor for Mac ${TAG}" --generate-notes; then
+              exit 0
+            fi
+            # A release may have been created manually in the meantime.
+            ID="$(release_id)"
+            if [[ -z "$ID" ]]; then
+              echo "::error::Could not create or find a release for ${TAG}."
+              exit 1
+            fi
+          fi
+
+          # Leave an existing release's notes, state, and assets untouched.
+          EXISTING="$(gh api --paginate "repos/${GH_REPO}/releases/${ID}/assets" --jq '.[].name')"
+          UPLOAD_URL="$(gh api "repos/${GH_REPO}/releases/${ID}" --jq '.upload_url | sub("\\{.*$"; "")')"
+
+          if grep -Fxq "$ZIP" <<< "$EXISTING"; then
+            echo "Release ${TAG} already has ${ZIP}; leaving it unchanged."
+            exit 0
+          fi
+          if grep -Fxq "${ZIP}.sha256" <<< "$EXISTING"; then
+            echo "::error::${ZIP}.sha256 exists without ${ZIP}. Remove it and rerun."
+            exit 1
+          fi
+
+          for ASSET in "${ASSETS[@]}"; do
+            gh api --method POST "${UPLOAD_URL}?name=$(basename "$ASSET")" \
+              -H "Content-Type: application/octet-stream" --input "$ASSET" > /dev/null
+          done
+          echo "Attached ${ZIP} to the existing release ${TAG}."
