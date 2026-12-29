@@ -67,6 +67,10 @@
   - **Playback & History (`Option+Command+P` / `Option+Command+M`)**: Replay the latest macro, or choose one of the last 10 from the history list. One Undo reverts a whole playback. History lasts until the app quits.
 - **VZ-Compatible Macros (Unreleased)**  
   Load a `.DEF` file you provide with `Option+Command+O` and run its macros from the list (`Option+Command+V`) or with the keys the file assigns (`^X`, `^Q X`, `^K X`, `@X` as `Option+X`, and `F1`–`F10`). The interpreter runs 16-bit expressions, control flow, subroutines, waits, key input, editing commands, pop-up menus, and messages. `Command+.` stops a running macro, and one Undo reverts its edits. `VZ.DEF` and other original VZ definition files are not included.
+  The DEF files you load are remembered with bookmarks and load again at the next launch; use **ツール > VZ DEF を解除** to drop them. `* F` sets the function key bar labels (with a Shift row), `* C` names commands and binds them to `F1`–`F10` and to the `^Q`, `^K`, and `[ESC]` prefixes, and `* O` sets tab width (`Ta`), line numbers (`Dl`), newline marks (`Dc`), whitespace marks (`Dt`), the EOF mark (`De`), auto-indent (`Ei`), and read-only mode (`RO`). Macros can ask for text with `&g` and confirmation with `&a`, and can jump to a line (`#J`), append to a file (`#A`), and rename the file (`#82`). `Option+Command+E` copies the last keyboard macro in `VZ.DEF` format.
+
+- **Go to Line, Append, and Rename (Unreleased)**  
+  Jump to a line with `Command+L` or `Control+Q J`. The File menu appends the buffer to another file and renames the current file; the Tools menu toggles read-only mode and auto-indent.
 - **Sandboxed by Default**  
   Runs with the App Sandbox and the Hardened Runtime and only accesses files and folders you choose. See [Security](#security).
 
@@ -135,6 +139,8 @@
 | `Option+Command+O` | Load a VZ `.DEF` file |
 | `Option+Command+V` | Open the VZ macro list (stops a running macro) |
 | `Command+.` | Stop the running VZ macro |
+| `Option+Command+E` | Copy the last keyboard macro as `VZ.DEF` |
+| `Command+L` / `Control+Q J` | Go to a line |
 | `Command++` / `Command+-` / `Command+0` | Zoom font size in / out / reset |
 | `Command+,` | Open Settings |
 
@@ -248,7 +254,7 @@ ditto "../target/macos-native-app/LZ Editor.app" "/Applications/LZ Editor.app"
 | Path | Contents |
 | :--- | :--- |
 | `macos/Sources/LZEditorCore/` | Text buffer, selections, search, encodings, filer, Markdown parser, macros, and path checks |
-| `macos/Sources/LZEditorCore/Macro/` | VZ-compatible macro language: DEF decoding, lexer, parser, interpreter, and editor bridge |
+| `macos/Sources/LZEditorCore/Macro/` | VZ-compatible macro language: DEF decoding, lexer, parser, `* C`/`* F`/`* O` sections, interpreter, editor bridge, and keyboard macro export |
 | `macos/Sources/LZEditorApp/` | AppKit interface, input handling, settings, and printing |
 | `macos/Resources/` | `Info.plist` and entitlements |
 | `macos/Tests/` | Unit tests |
@@ -262,7 +268,7 @@ ditto "../target/macos-native-app/LZ Editor.app" "/Applications/LZ Editor.app"
 - Files larger than 32 MiB are not opened.
 - Markdown and About links open only `http` and `https` URLs.
 - The app does not spawn a shell, and VZ macros cannot run shell or DOS commands.
-- VZ macros save only to files that are already open and open new files only through the Open panel. A macro stops after 2,000,000 steps without user input.
+- VZ macros save only to files that are already open and use selection panels to open or append to other files. Renaming a file asks you for the new name. A macro stops after 2,000,000 steps without user input.
 
 ### Publishing a Release
 
@@ -281,6 +287,7 @@ Push a `v<version>` tag to run `.github/workflows/release.yml`. It tests and bui
 
 - [x] VZ `.DEF` macro parser (UTF-8 / Shift_JIS) in `LZEditorCore`
 - [x] VZ macro interpreter with editing commands and pop-up menus
+- [x] DEF commands, function keys, and options, remembered DEF files, `&g`/`&a` prompts, go to line, append, rename, and `VZ.DEF` export
 
 ### Planned
 

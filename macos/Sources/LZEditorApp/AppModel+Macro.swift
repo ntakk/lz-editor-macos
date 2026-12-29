@@ -11,6 +11,7 @@ extension AppModel {
             return
         }
         guard canEdit else { return }
+        if readOnly && op.changesText { rejectReadOnly(); return }
         if macros.isRecording, picker == nil, case .none = overlay {
             if case .rect(let rows, _) = op, rows == 0, !curBuf().isRectSelecting { return }
             macros.record(op)
@@ -21,9 +22,12 @@ extension AppModel {
 
     private func apply(_ op: EditOperation) {
         let buf = curBuf()
+        if readOnly && op.changesText { return }
         switch op {
         case .insert(let text): buf.insertText(text)
-        case .newline: buf.insertNewline()
+        case .newline:
+            let indent = autoIndent ? String(buf.currentLineStr().unicodeScalars.prefix(buf.cursorCol).prefix { $0 == " " || $0 == "\t" }) : ""
+            if indent.isEmpty { buf.insertNewline() } else { buf.insertText("\n" + indent) }
         case .tab: buf.insertText("\t")
         case .backspace: buf.backspace()
         case .deleteForward: buf.deleteCharAtCursor()
@@ -148,6 +152,17 @@ extension AppModel {
         needScrollToCursor = true
         statusMessage = "マクロ #\(macro.number) を再生しました (\(macro.operations.count)操作)"
         notify()
+    }
+
+    func exportMacroAsDef(at index: Int = 0) {
+        defer { notify() }
+        guard !macros.isRecording, macros.history.indices.contains(index) else {
+            statusMessage = "出力できるマクロがありません (⌥⌘R で記録開始)"
+            return
+        }
+        let macro = macros.history[index]
+        storeClipboard(macro.vzDef())
+        statusMessage = "マクロ #\(macro.number) を VZ.DEF 形式でコピーしました (\(macro.operations.count)操作)"
     }
 
     func showMacroHistory() {

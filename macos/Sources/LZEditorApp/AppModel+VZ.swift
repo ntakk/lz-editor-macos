@@ -24,8 +24,25 @@ extension AppModel {
             switch name {
             case "wn": return Int16(self.activeBuf + 1)
             case "wc": return Int16(self.buffers.count)
+            case "dl": return self.settings.showLineNumbers ? 1 : 0
+            case "dc": return self.settings.showNewlines ? 1 : 0
+            case "dt": return self.settings.showWhitespace ? 1 : 0
+            case "de": return self.showEOF ? 1 : 0
             default: return nil
             }
+        }
+        editor.hostWrite = { [weak self] name, v in
+            guard let self else { return false }
+            let on = v != 0
+            switch name {
+            case "dl": self.applyTransientSettings { $0.showLineNumbers = on }
+            case "dc": self.applyTransientSettings { $0.showNewlines = on }
+            case "dt": self.applyTransientSettings { $0.showWhitespace = on }
+            case "de": self.showEOF = on
+            case "ht": self.setTabColumns(Int(v))
+            default: return false
+            }
+            return true
         }
         editor.hostCommand = { [weak self] in self?.runVZHostCommand($0) }
         return VZMachine(editor: editor)
@@ -33,6 +50,24 @@ extension AppModel {
 
     private func runVZHostCommand(_ n: Int) -> Int16? {
         switch n {
+        case 45: vz.awaitHost(n)
+        case 55: deferVZ { $0.openSearch(replace: false) }
+        case 56: deferVZ { $0.openSearch(replace: true) }
+        case 67:
+            readOnly.toggle()
+            statusMessage = readOnly ? "読み取り専用モード (View) ON" : "編集モード (Edit)"
+        case 68:
+            autoIndent.toggle()
+            statusMessage = "オートインデント: \(autoIndent ? "ON" : "OFF")"
+        case 71: deferVZ { $0.triggerOpen(readOnly: true) }
+        case 74:
+            deferVZ { m in
+                if m.curBuf().dirty { m.closeCurrentBuffer() } else { m.forceCloseBuffer(m.activeBuf); m.triggerOpen() }
+            }
+        case 76: deferVZ { $0.chooseAppendTarget() }
+        case 82:
+            if curBuf().filePath == nil { deferVZ { $0.triggerSaveAs() } } else { vz.awaitHost(n) }
+        case 98: deferVZ { $0.enterFiler() }
         case 63:
             switchBufferStep(1)
             syncVZViewport()
@@ -79,12 +114,16 @@ extension AppModel {
         panel.directoryURL = curBuf().filePath?.deletingLastPathComponent() ?? filer.activePane().currentDir
         panel.beginSheetModal(for: window ?? NSApp.keyWindow ?? NSWindow()) { [weak self] result in
             guard let self else { return }
-            if result == .OK, let url = panel.url, !self.loadDef(url) {
-                let alert = NSAlert()
-                alert.alertStyle = .warning
-                alert.messageText = "DEF ファイルを読み込めませんでした"
-                alert.informativeText = self.statusMessage
-                DispatchQueue.main.async { alert.runModal() }
+            if result == .OK, let url = panel.url {
+                if self.loadDef(url) {
+                    self.defBookmarks?.remember(url)
+                } else {
+                    let alert = NSAlert()
+                    alert.alertStyle = .warning
+                    alert.messageText = "DEF ファイルを読み込めませんでした"
+                    alert.informativeText = self.statusMessage
+                    DispatchQueue.main.async { alert.runModal() }
+                }
             }
             self.delegate?.appModelNeedsFirstResponder(self)
         }
@@ -100,6 +139,7 @@ extension AppModel {
                 throw VZRuntimeError(message: "DEF のセクションが見つかりません")
             }
             vz.load(def)
+            loadedDefs.append(url)
             statusMessage = "DEF を読み込みました: \(url.lastPathComponent) (マクロ \(def.macros.count)件 / ⌥⌘V で一覧)"
             return true
         } catch {
@@ -147,10 +187,36 @@ extension AppModel {
     }
 
     func triggerVZKey(_ spec: String) -> Bool {
-        guard vz.hasMacro(key: spec) else { return false }
+        if vz.hasMacro(key: spec) {
+            prefix = .none
+            startVZ { $0.start(key: spec) }
+            return true
+        }
+        // Plain Control keys keep LZ Editor's layout; function and prefix keys follow `* C`.
+        guard let n = vz.command(forKey: spec) else { return false }
+        let upper = spec.uppercased()
+        guard upper.hasSuffix("]") || (prefix != .none && ["^Q", "^K", "[ESC]"].contains { upper.hasPrefix($0) }) else { return false }
+        guard !macros.isRecording else { return false }
         prefix = .none
-        startVZ { $0.start(key: spec) }
+        let message = vz.commandLabel(.number(n))
+        startVZ { m in
+            m.start(command: n)
+            self.statusMessage = message
+            return true
+        }
         return true
+    }
+
+    var usesEscapePrefix: Bool {
+        if vz.hasMacro(keyPrefix: "[ESC]") { return true }
+        return vz.prefixes.contains { $0.uppercased() == "[ESC]" }
+            && vz.commandKeys.contains { $0.command > 0 && $0.keys.contains { $0.uppercased().hasPrefix("[ESC]") } }
+    }
+
+    func functionKeyLabels(shift: Bool) -> [String]? {
+        guard mode == .editor, !isMarkdownView(), let f = vz.functionKeys else { return nil }
+        let row = shift && !f.shifted.isEmpty ? f.shifted : f.normal
+        return (0..<10).map { $0 < row.count ? row[$0].trimmingCharacters(in: .whitespaces) : "" }
     }
 
     func startVZ(_ begin: (VZMachine) -> Bool) {
@@ -208,6 +274,26 @@ extension AppModel {
             scheduleVZ(after: max(0.005, until.timeIntervalSinceNow))
         case .keyPause:
             if !vz.editor.keyQueue.isEmpty { scheduleVZ(after: 0) }
+        case .lineInput(let prompt):
+            askVZ(.text, title: prompt.isEmpty ? "入力" : prompt, message: "Enter で確定   ESC で取消") { [weak self] text in
+                self?.vz.resume(line: text)
+                self?.pumpVZ()
+            }
+            return
+        case .confirm(let message):
+            askVZ(.confirm, title: "確認", message: message) { [weak self] answer in
+                self?.vz.resume(answer == nil ? 0 : 1)
+                self?.pumpVZ()
+            }
+            return
+        case .hostPrompt(let n):
+            let next: () -> Void = { [weak self] in
+                self?.vz.editor.ensureVisible()
+                self?.vz.resume(0)
+                self?.pumpVZ()
+            }
+            if n == 45 { promptGotoLine(then: next) } else { promptRenameBuffer(then: next) }
+            return
         case .popup(let id, let scope):
             if !showVZPopup(id, scope) {
                 vz.resume(-1)
@@ -310,6 +396,7 @@ enum VZKeys {
         switch prefix {
         case .ctrlQ: return token.map { "^Q" + $0 }
         case .ctrlK: return token.map { "^K" + $0 }
+        case .escape: return token.map { "[ESC]" + $0 }
         case .none: break
         }
         if ctrl && !alt && event.keyCode == 48 { return "^[TAB]" }

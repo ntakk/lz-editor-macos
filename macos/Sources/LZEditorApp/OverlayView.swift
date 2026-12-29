@@ -188,6 +188,8 @@ final class OverlayView: NSView, NSTextFieldDelegate {
             ⌘G / ⌃L  次を検索    ⇧ 併用で前を検索
             ⌥⌘R / ⌥⌘P / ⌥⌘M  マクロ記録・再生・履歴
             ⌥⌘O  VZ DEF 読込    ⌥⌘V  VZ マクロ一覧    ⌘.  中断
+            ⌘L / ⌃Q J  指定行へジャンプ    ⌥⌘E  マクロを VZ.DEF 形式でコピー
+            追記・ファイル名変更はファイルメニュー、読み取り専用はツールメニュー
             """
         }
         return """

@@ -1,7 +1,15 @@
+/// Columns a tab occupies on the editor grid. VZ definitions set it with `Ta` or `ht`.
+public enum TabLayout {
+    public static var columns = 4 {
+        didSet { columns = min(32, max(1, columns)); spaces = String(repeating: " ", count: columns) }
+    }
+    public private(set) static var spaces = "    "
+}
+
 /// Visual column width of a single Unicode scalar in a monospace editor grid.
 public func charDisplayWidth(_ scalar: Unicode.Scalar) -> Int {
     if scalar == "\t" {
-        return 4
+        return TabLayout.columns
     }
     let value = scalar.value
     if value < 0x20 || (value >= 0x7F && value < 0xA0) {
@@ -20,13 +28,13 @@ public func displayWidth(of string: String) -> Int {
     string.unicodeScalars.reduce(0) { $0 + charDisplayWidth($1) }
 }
 
-/// Expand tabs to four spaces for consistent visual width display.
+/// Expand tabs to spaces for consistent visual width display.
 public func expandTabsForDisplay(_ string: String) -> String {
     var out = String()
     out.reserveCapacity(string.utf8.count)
     for scalar in string.unicodeScalars {
         if scalar == "\t" {
-            out.append("    ")
+            out.append(TabLayout.spaces)
         } else {
             out.unicodeScalars.append(scalar)
         }

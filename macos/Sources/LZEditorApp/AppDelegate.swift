@@ -102,6 +102,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
             model.openFileInBuffer(url)
         }
         pendingOpenURLs.removeAll()
+        model.restoreDefs(DefBookmarkStore())
     }
 
     @objc func application(_ application: NSApplication, open urls: [URL]) {
@@ -190,10 +191,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         let inEditor = model.mode == .editor
         let canEdit = inEditor && !model.isMarkdownView()
         switch action {
-        case #selector(menuUndo(_:)): return fieldEditor != nil || (canEdit && model.curBuf().canUndo())
-        case #selector(menuRedo(_:)): return fieldEditor != nil || (canEdit && model.curBuf().canRedo())
-        case #selector(menuCut(_:)), #selector(menuPaste(_:)), #selector(menuSelectAll(_:)):
+        case #selector(menuUndo(_:)): return fieldEditor != nil || (canEdit && !model.readOnly && model.curBuf().canUndo())
+        case #selector(menuRedo(_:)): return fieldEditor != nil || (canEdit && !model.readOnly && model.curBuf().canRedo())
+        case #selector(menuCut(_:)), #selector(menuPaste(_:)):
+            return fieldEditor != nil || (canEdit && !model.readOnly)
+        case #selector(menuSelectAll(_:)):
             return fieldEditor != nil || canEdit
+        case #selector(menuGotoLine(_:)): return canEdit
+        case #selector(menuAppend(_:)): return inEditor && !model.curBuf().lines.allSatisfy(\.isEmpty)
+        case #selector(menuRenameBuffer(_:)): return inEditor
+        case #selector(menuExportMacro(_:)): return !model.macros.isRecording && !model.macros.history.isEmpty
+        case #selector(menuUnloadDef(_:)): return !model.loadedDefs.isEmpty
+        case #selector(menuReadOnly(_:)):
+            item.state = model.readOnly ? .on : .off
+            return true
+        case #selector(menuAutoIndent(_:)):
+            item.state = model.autoIndent ? .on : .off
+            return true
         case #selector(menuFind(_:)), #selector(menuReplace(_:)), #selector(menuFindNext(_:)), #selector(menuFindPrevious(_:)): return canEdit
         case #selector(menuToggleWrap(_:)):
             item.state = model.settings.wordWrap ? .on : .off
@@ -239,6 +253,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func menuRecordMacro(_ sender: Any?) { run { $0.executeMenuAction(.recordMacro) } }
     @objc func menuPlayMacro(_ sender: Any?) { run { $0.executeMenuAction(.playMacro) } }
     @objc func menuMacroHistory(_ sender: Any?) { run { $0.executeMenuAction(.macroHistory) } }
+    @objc func menuExportMacro(_ sender: Any?) { run { $0.executeMenuAction(.exportMacro) } }
+    @objc func menuUnloadDef(_ sender: Any?) { run { $0.executeMenuAction(.unloadDef) } }
+    @objc func menuGotoLine(_ sender: Any?) { run { $0.executeMenuAction(.gotoLine) } }
+    @objc func menuAppend(_ sender: Any?) { run { $0.executeMenuAction(.appendToFile) } }
+    @objc func menuRenameBuffer(_ sender: Any?) { run { $0.executeMenuAction(.renameBuffer) } }
+    @objc func menuReadOnly(_ sender: Any?) { run { $0.executeMenuAction(.toggleReadOnly) } }
+    @objc func menuAutoIndent(_ sender: Any?) { run { $0.executeMenuAction(.toggleAutoIndent) } }
     @objc func menuLoadDef(_ sender: Any?) { run { $0.executeMenuAction(.loadDef) } }
     @objc func menuVZMacros(_ sender: Any?) {
         if model?.vz.isActive == true { model?.abortVZMacro(); return }
@@ -294,6 +315,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         addCommandItem(fileMenu, "ファイルを開く...", #selector(menuOpen(_:)), "o")
         addCommandItem(fileMenu, "上書き保存", #selector(menuSave(_:)), "s")
         addCommandItem(fileMenu, "名前を付けて保存...", #selector(menuSaveAs(_:)), "s", shift: true)
+        fileMenu.addItem(withTitle: "既存ファイルへ追記...", action: #selector(menuAppend(_:)), keyEquivalent: "")
+        fileMenu.addItem(withTitle: "ファイル名の変更...", action: #selector(menuRenameBuffer(_:)), keyEquivalent: "")
         addCommandItem(fileMenu, "現在のバッファを閉じる", #selector(menuCloseBuffer(_:)), "w")
         fileMenu.addItem(.separator())
         addCommandItem(fileMenu, "印刷...", #selector(menuPrint(_:)), "p")
@@ -317,6 +340,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         addCommandItem(editMenu, "置換...", #selector(menuReplace(_:)), "f").keyEquivalentModifierMask = [.command, .option]
         addCommandItem(editMenu, "次を検索", #selector(menuFindNext(_:)), "g")
         addCommandItem(editMenu, "前を検索", #selector(menuFindPrevious(_:)), "g", shift: true)
+        editMenu.addItem(.separator())
+        addCommandItem(editMenu, "指定行へジャンプ...", #selector(menuGotoLine(_:)), "l")
         editItem.submenu = editMenu
         main.addItem(editItem)
 
@@ -330,13 +355,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         addShortcutItem(toolsMenu, "直前のバッファへ切替", #selector(menuPreviousBuffer(_:)), control: "\t", editorOnly: true)
         addShortcutItem(toolsMenu, "バッファ一覧...", #selector(menuBufferList(_:)), control: "b", editorOnly: true)
         toolsMenu.addItem(withTitle: "右端で折り返す", action: #selector(menuToggleWrap(_:)), keyEquivalent: "")
+        toolsMenu.addItem(withTitle: "読み取り専用", action: #selector(menuReadOnly(_:)), keyEquivalent: "")
+        toolsMenu.addItem(withTitle: "オートインデント", action: #selector(menuAutoIndent(_:)), keyEquivalent: "")
         toolsMenu.addItem(.separator())
         addCommandItem(toolsMenu, "マクロ記録を開始", #selector(menuRecordMacro(_:)), "r").keyEquivalentModifierMask = [.command, .option]
         addCommandItem(toolsMenu, "マクロを再生", #selector(menuPlayMacro(_:)), "p").keyEquivalentModifierMask = [.command, .option]
         addCommandItem(toolsMenu, "マクロ履歴...", #selector(menuMacroHistory(_:)), "m").keyEquivalentModifierMask = [.command, .option]
+        addCommandItem(toolsMenu, "マクロを VZ.DEF 形式でコピー", #selector(menuExportMacro(_:)), "e").keyEquivalentModifierMask = [.command, .option]
         toolsMenu.addItem(.separator())
         addCommandItem(toolsMenu, "VZ DEF ファイルを読み込む...", #selector(menuLoadDef(_:)), "o").keyEquivalentModifierMask = [.command, .option]
         addCommandItem(toolsMenu, "VZ マクロ一覧...", #selector(menuVZMacros(_:)), "v").keyEquivalentModifierMask = [.command, .option]
+        toolsMenu.addItem(withTitle: "VZ DEF を解除", action: #selector(menuUnloadDef(_:)), keyEquivalent: "")
         toolsItem.submenu = toolsMenu
         main.addItem(toolsItem)
 

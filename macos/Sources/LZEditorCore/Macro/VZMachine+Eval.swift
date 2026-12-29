@@ -197,6 +197,14 @@ extension VZMachine {
             r = s.enumerated().first { VZCode.code(of: $0.element) == c }.map { Int16(truncatingIfNeeded: $0.offset) } ?? -1
         case "m": editor.show(formatted(args))
         case "?": editor.output(formatted(args))
+        case "a":
+            let m = formatted(args)
+            editor.silent = false
+            state = .confirm(m)
+        case "g":
+            let p = formatted(args)
+            editor.silent = false
+            state = .lineInput(p)
         case "i": interrupt(args.first)
         case "n":
             let d = vzString(editor.restOfLine.prefix(while: \.isASCIIDigit))

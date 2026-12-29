@@ -10,6 +10,7 @@ enum PrefixKey {
     case none
     case ctrlQ
     case ctrlK
+    case escape
 }
 
 enum TopMenu: CaseIterable {
@@ -53,7 +54,8 @@ enum MenuAction {
     case bufferList, previousBuffer
     case print
     case recordMacro, playMacro, macroHistory
-    case loadDef, vzMacros
+    case loadDef, vzMacros, unloadDef, exportMacro
+    case gotoLine, appendToFile, renameBuffer, toggleReadOnly, toggleAutoIndent
 }
 
 enum EditorAction {
@@ -133,6 +135,19 @@ final class AppModel {
     var vzPump: Timer?
     var vzDeferred: (() -> Void)?
     var vzPrompt: VZPrompt?
+    var defBookmarks: DefBookmarkStore?
+    var loadedDefs: [URL] = []
+    var showEOF = true
+    var readOnly: Bool {
+        get { vz.editor.readOnly }
+        set { vz.editor.readOnly = newValue }
+    }
+    var autoIndent: Bool {
+        get { vz.editor.autoIndent }
+        set { vz.editor.autoIndent = newValue }
+    }
+    /// Display settings before a DEF changed them, restored when the DEF is unloaded.
+    var settingsBeforeDef: EditorSettings?
     let macros = KeyboardMacroRecorder()
     var printOperationHandler: ((NSPrintOperation) -> Void)?
     var unmappableHandler: ((TextBuffer, [Unicode.Scalar]) -> UnmappableChoice)?
@@ -179,6 +194,21 @@ final class AppModel {
         notify()
     }
     private(set) var settings = EditorSettings()
+
+    /// Applies display options from a macro without saving them as the user's preferences.
+    func applyTransientSettings(_ change: (inout EditorSettings) -> Void) {
+        if settingsBeforeDef == nil { settingsBeforeDef = settings }
+        change(&settings)
+        needScrollToCursor = true
+        if !(vz.isActive && vz.editor.silent) { notify() }
+    }
+
+    func setTabColumns(_ n: Int) {
+        vz.editor.tabWidth = Int16(min(32, max(1, n)))
+        TabLayout.columns = n
+        wrapCache = nil
+        if !vz.isActive { notify() }
+    }
     private var settingsStore: SettingsStore?
     private var settingsController: SettingsWindowController?
 
@@ -192,6 +222,7 @@ final class AppModel {
         let clean = new.sanitized()
         if clean.fontSize != settings.fontSize { fontSize = CGFloat(clean.fontSize) }
         settings = clean
+        settingsBeforeDef = nil
         settingsStore?.save(clean)
         needScrollToCursor = true
         notify()
@@ -230,6 +261,7 @@ final class AppModel {
     var allowQuitWithoutPrompt = false
 
     init(initialFile: URL?) {
+        TabLayout.columns = 4
         statusMessage = "VZ互換: ^E/^S/^D/^X移動  ^Wバッファ切替  ^P MDビュー  ESCファイラー  F1ヘルプ"
         var initialDir = BookmarkStore.shared.rememberedFolder ?? FileManager.default.homeDirectoryForCurrentUser
         var initialBuffer = TextBuffer()
@@ -469,8 +501,8 @@ final class AppModel {
         }
     }
 
-    func triggerOpen() {
-        statusMessage = "開くファイルを選択中..."
+    func triggerOpen(readOnly asReadOnly: Bool = false) {
+        statusMessage = asReadOnly ? "読み取り専用で開くファイルを選択中..." : "開くファイルを選択中..."
         notify()
         let panel = NSOpenPanel()
         panel.title = "LZ Editor - ファイルを開く"
@@ -482,6 +514,11 @@ final class AppModel {
             guard let self else { return }
             if result == .OK, let url = panel.url {
                 self.openFileInBuffer(url)
+                if asReadOnly, let p = self.curBuf().filePath, PathSecurity.canonicalURL(p) == PathSecurity.canonicalURL(url) {
+                    self.readOnly = true
+                    self.statusMessage += " [RO]"
+                    self.notify()
+                }
             } else {
                 self.statusMessage = "ファイルを開くのをキャンセルしました"
                 self.notify()
@@ -673,7 +710,7 @@ final class AppModel {
 
     func menuUndo() {
         if isMarkdownView() || mode != .editor { return }
-        if rejectUndoWhileRecording() { return }
+        if rejectReadOnly() || rejectUndoWhileRecording() { return }
         if curBuf().undo() {
             needScrollToCursor = true
             statusMessage = "元に戻しました (Undo)"
@@ -685,7 +722,7 @@ final class AppModel {
 
     func menuRedo() {
         if isMarkdownView() || mode != .editor { return }
-        if rejectUndoWhileRecording() { return }
+        if rejectReadOnly() || rejectUndoWhileRecording() { return }
         if curBuf().redo() {
             needScrollToCursor = true
             statusMessage = "やり直しました (Redo)"
@@ -811,6 +848,7 @@ final class AppModel {
         let inEditor = mode == .editor
         let inMd = isMarkdownView()
         let canEdit = inEditor && !inMd
+        let canWrite = canEdit && !readOnly
         switch menu {
         case .file:
             return [
@@ -818,6 +856,8 @@ final class AppModel {
                 .item("ファイルを開く...", shortcut: "F3", action: .openFile, enabled: true),
                 .item("上書き保存", shortcut: "⌃K D / F10", action: .saveFile, enabled: true),
                 .item("名前を付けて保存...", shortcut: "", action: .saveAs, enabled: true),
+                .item("既存ファイルへ追記...", shortcut: "", action: .appendToFile, enabled: inEditor && !curBuf().lines.allSatisfy(\.isEmpty)),
+                .item("ファイル名の変更...", shortcut: "", action: .renameBuffer, enabled: inEditor),
                 .item("現在のバッファを閉じる", shortcut: "⌘W / ⌃Q C", action: .closeBuffer, enabled: true),
                 .item("印刷...", shortcut: "⌘P / ⌃Q P", action: .print, enabled: true),
                 .separator,
@@ -828,20 +868,21 @@ final class AppModel {
         case .edit:
             let scope = curBuf().hasSelection ? "選択範囲" : "現在行"
             return [
-                .item("元に戻す (Undo)", shortcut: "⌘Z", action: .undo, enabled: canEdit && curBuf().canUndo()),
-                .item("やり直し (Redo)", shortcut: "⇧⌘Z", action: .redo, enabled: canEdit && curBuf().canRedo()),
+                .item("元に戻す (Undo)", shortcut: "⌘Z", action: .undo, enabled: canWrite && curBuf().canUndo()),
+                .item("やり直し (Redo)", shortcut: "⇧⌘Z", action: .redo, enabled: canWrite && curBuf().canRedo()),
                 .separator,
-                .item("切り取り (\(scope))", shortcut: "⌘X", action: .cut, enabled: canEdit),
+                .item("切り取り (\(scope))", shortcut: "⌘X", action: .cut, enabled: canWrite),
                 .item(inMd ? "コピー (全文)" : "コピー (\(scope))", shortcut: "⌘C / ⌃C", action: .copy, enabled: inEditor),
-                .item("貼り付け", shortcut: "⌘V / ⌃V", action: .paste, enabled: canEdit),
+                .item("貼り付け", shortcut: "⌘V / ⌃V", action: .paste, enabled: canWrite),
                 .item("すべて選択", shortcut: "⌘A", action: .selectAll, enabled: canEdit),
                 .separator,
                 .item("検索...", shortcut: "⌘F / ⌃Q F", action: .find, enabled: canEdit),
                 .item("置換...", shortcut: "⌥⌘F / ⌃Q A", action: .replace, enabled: canEdit),
                 .item("次を検索", shortcut: "⌘G / ⌃L", action: .findNext, enabled: canEdit),
                 .item("前を検索", shortcut: "⇧⌘G / ⌃⇧L", action: .findPrevious, enabled: canEdit),
+                .item("指定行へジャンプ...", shortcut: "⌘L / ⌃Q J", action: .gotoLine, enabled: canEdit),
                 .separator,
-                .item("現在行の削除", shortcut: "⌃Y / F6", action: .deleteLine, enabled: canEdit),
+                .item("現在行の削除", shortcut: "⌃Y / F6", action: .deleteLine, enabled: canWrite),
                 .item(inMd ? "ドキュメント先頭へ" : "行頭へ移動", shortcut: inMd ? "⌃Q R / F4" : "⌃Q S / F4", action: .moveLineStart, enabled: inEditor),
                 .item(inMd ? "ドキュメント末尾へ" : "行末へ移動", shortcut: inMd ? "⌃Q ⌃C / F5" : "⌃Q D / F5", action: .moveLineEnd, enabled: inEditor),
             ]
@@ -860,10 +901,14 @@ final class AppModel {
                 .item(macros.isRecording ? "マクロ記録を終了" : "マクロ記録を開始", shortcut: "⌥⌘R", action: .recordMacro, enabled: macros.isRecording || !inMd),
                 .item("マクロを再生", shortcut: "⌥⌘P", action: .playMacro, enabled: !macros.isRecording && !macros.history.isEmpty && !inMd),
                 .item("マクロ履歴...", shortcut: "⌥⌘M", action: .macroHistory, enabled: !macros.isRecording && !macros.history.isEmpty && !inMd),
+                .item("マクロを VZ.DEF 形式でコピー", shortcut: "⌥⌘E", action: .exportMacro, enabled: !macros.isRecording && !macros.history.isEmpty),
                 .item("VZ DEF ファイルを読み込む...", shortcut: "⌥⌘O", action: .loadDef, enabled: true),
                 .item("VZ マクロ一覧...", shortcut: "⌥⌘V", action: .vzMacros, enabled: !macros.isRecording && !vz.globalMacros.isEmpty && !inMd),
+                .item("VZ DEF を解除", shortcut: "", action: .unloadDef, enabled: !loadedDefs.isEmpty),
                 .separator,
                 .item(settings.wordWrap ? "右端で折り返さない" : "右端で折り返す", shortcut: "", action: .toggleWrap, enabled: true),
+                .item(readOnly ? "読み取り専用を解除" : "読み取り専用にする", shortcut: "", action: .toggleReadOnly, enabled: true),
+                .item(autoIndent ? "オートインデントを無効にする" : "オートインデントを有効にする", shortcut: "", action: .toggleAutoIndent, enabled: true),
                 .item("設定...", shortcut: "⌘,", action: .settings, enabled: true),
             ]
         case .about:
@@ -907,6 +952,19 @@ final class AppModel {
         case .playMacro: playMacro()
         case .macroHistory: showMacroHistory()
         case .loadDef: chooseDefFile()
+        case .unloadDef: unloadDefs()
+        case .exportMacro: exportMacroAsDef()
+        case .gotoLine: promptGotoLine()
+        case .appendToFile: chooseAppendTarget()
+        case .renameBuffer: promptRenameBuffer()
+        case .toggleReadOnly:
+            readOnly.toggle()
+            statusMessage = readOnly ? "読み取り専用モード (View) ON" : "編集モード (Edit)"
+            notify()
+        case .toggleAutoIndent:
+            autoIndent.toggle()
+            statusMessage = "オートインデント: \(autoIndent ? "ON" : "OFF")"
+            notify()
         case .vzMacros: showVZMacros()
         case .bufferList: showBufferList()
         case .print: showPrintPicker()

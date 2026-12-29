@@ -90,7 +90,7 @@ final class EditorView: NSView, NSTextInputClient {
         let sample: String
         if buf.cursorCol < scalarCount(cursorLineStr) {
             let ch = substring(cursorLineStr, scalarRange: buf.cursorCol..<(buf.cursorCol + 1))
-            sample = ch == "\t" ? "    " : ch
+            sample = ch == "\t" ? TabLayout.spaces : ch
         } else {
             sample = "M"
         }
@@ -239,7 +239,7 @@ final class EditorView: NSView, NSTextInputClient {
         }
 
         let eofY = topPad + CGFloat(rowCount) * lineHeight - slot.scrollY
-        if eofY >= -lineHeight && eofY <= bounds.height {
+        if model.showEOF && eofY >= -lineHeight && eofY <= bounds.height {
             drawText("[EOF]", at: NSPoint(x: editorRect.minX + leftPad - slot.scrollX, y: eofY + (lineHeight - markerFont.pointSize) / 2), font: markerFont, color: Theme.textEOF)
         }
 
@@ -332,7 +332,7 @@ final class EditorView: NSView, NSTextInputClient {
             let next = row.range.lowerBound + offset + 1
             if next > row.caretEnd { break }
             if scalar == "\t" {
-                acc += "    "
+                acc += TabLayout.spaces
             } else {
                 acc.unicodeScalars.append(scalar)
             }
