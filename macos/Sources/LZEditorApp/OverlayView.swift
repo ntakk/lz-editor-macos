@@ -164,6 +164,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
             Ctrl+P / Option+P  Markdown 切替
             ESC / F9  2画面ファイラー    F10  保存
             Shift+矢印 / ドラッグ / Shift+クリック  範囲選択
+            ⌥+ドラッグ / ⌥⇧+↑↓  矩形選択
             ⌥+←→  単語移動    ⌘+矢印  行頭行末・先頭末尾
             ⌘A  すべて選択    ⌘C / ⌘X / ⌘V  コピー・切り取り・貼り付け
             ⌘Z / ⇧⌘Z  元に戻す・やり直す

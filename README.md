@@ -50,8 +50,8 @@
   Scale the font in real time and toggle between editing and a Markdown preview.
 
 - **編集機能 / Editing**  
-  キーボードやマウスでの範囲選択、すべて選択、元に戻す・やり直す、切り取り・コピー・貼り付けに対応しています。選択範囲がないときの切り取り・コピーは行単位です。標準の「開く」「保存」パネルを使います。  
-  Select text with the keyboard or mouse, select all, undo/redo, and cut, copy, and paste. Without a selection, cut and copy act on the current line. Uses the standard macOS Open and Save panels.
+  キーボードやマウスでの範囲選択と矩形選択、すべて選択、元に戻す・やり直す、切り取り・コピー・貼り付けに対応しています。選択範囲がないときの切り取り・コピーは行単位です。標準の「開く」「保存」パネルを使います。  
+  Select text or a rectangular block with the keyboard or mouse, select all, undo/redo, and cut, copy, and paste. Without a selection, cut and copy act on the current line. Uses the standard macOS Open and Save panels.
 
 - **検索と置換 / Search and replace**  
   インクリメンタル検索、一致箇所の強調表示、マッチ数の表示、1件ずつまたは一括の置換に対応しています。複数行を選択して置換を開くと、選択範囲内だけを置換します。  
@@ -97,6 +97,7 @@ On Mac keyboards you may need to hold `fn` (Globe) with `F1`–`F10`. This can b
 | `Control+L` (`Control+Shift+L`) | Find next (previous) | 次（前）を検索 |
 | `Shift` + arrows / `Home` / `End` / `PageUp` / `PageDown` | Extend selection | 範囲選択 |
 | Drag / `Shift` + click | Select with mouse / extend selection | マウスで範囲選択 / 選択を拡張 |
+| `Option` + drag / `Option+Shift+↑` / `↓` | Rectangular selection (then `Option+Shift` + arrows to adjust) | 矩形選択（開始後は `⌥⇧`+矢印で調整） |
 | `Option+←` / `Option+→` (`+Shift`) | Move by word (extend selection) | 単語単位の移動（範囲選択） |
 
 ### macOS Shortcuts / macOS 標準ショートカット
@@ -200,6 +201,7 @@ A file passed through `--args` may be blocked by the App Sandbox. Use `open -a` 
 - [x] 範囲選択、macOS 標準ショートカット / Range selection and standard macOS shortcuts
 - [x] 検索と置換 / Search and replace
 - [x] 右端での折り返し / Word wrap
+- [x] 矩形選択 / Rectangular selection
 - [ ] Shift_JIS / EUC-JP 対応 / Shift_JIS and EUC-JP support
 - [x] 設定の保存 / Saved settings
 
@@ -215,7 +217,7 @@ LZ Editor for Mac は、**Touryu Tamane** 氏が作成・公開した **LZ Edito
 - Author / 作者: [Touryu Tamane](https://github.com/TouryuTamane)
 - License / ライセンス: [MIT License](LICENSE) © 2026 Touryu Tamane
 - Base commit / ベースにしたコミット: [`adab5d2`](https://github.com/TouryuTamane/lz-editor/commit/adab5d2b9cf97fb468be8c7661bcca8fd0c246c4)
-- Referenced upstream features / 参考にした上流機能: v0.3.0–v0.8.0 (range selection, search and replace, settings, word wrap) / 範囲選択、検索・置換、設定、折り返し
+- Referenced upstream features / 参考にした上流機能: v0.3.0–v0.8.0 (range selection, search and replace, settings, word wrap, rectangular selection) / 範囲選択、検索・置換、設定、折り返し、矩形選択
 
 Thank you, Touryu Tamane, for releasing LZ Editor as open source. The diamond cursor, the 2-pane filer, and the PC-98 aesthetic come from the original project and have been reimplemented here in Swift for macOS.  
 Touryu Tamane 氏が LZ Editor をオープンソースとして公開してくださったことに感謝します。ダイヤモンドカーソル、2画面ファイラー、PC-98 風のデザインはオリジナルの成果であり、このプロジェクトではそれらを macOS 向けに Swift で再実装しています。

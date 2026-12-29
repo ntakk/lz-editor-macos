@@ -55,6 +55,7 @@ public final class TextBuffer {
     public var encoding: String
     public var lineEnding: String
     var selectionAnchor: TextPosition?
+    var rectState: RectSelectionState?
 
     private var preferredVisualCol: Int?
     var wrapColumn: Int?
@@ -365,6 +366,25 @@ public final class TextBuffer {
     }
 
     private func removeSelection() {
+        if let rect = rectSelection {
+            var topCol: Int?
+            for i in rect.lines {
+                var line = lines[i]
+                if let cols = scalarRange(in: line, displayColumns: rect.columns) {
+                    let a = stringIndex(in: line, scalarOffset: cols.lowerBound)
+                    let b = stringIndex(in: line, scalarOffset: cols.upperBound)
+                    line.removeSubrange(a..<b)
+                    lines[i] = line
+                    if topCol == nil { topCol = cols.lowerBound }
+                } else if topCol == nil {
+                    topCol = lineScalarLen(i)
+                }
+            }
+            cursorLine = rect.lines.lowerBound
+            cursorCol = topCol ?? 0
+            clearSelection()
+            return
+        }
         guard let range = selection else {
             clearSelection()
             return
