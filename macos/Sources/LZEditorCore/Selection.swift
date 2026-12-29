@@ -116,6 +116,11 @@ extension TextBuffer {
         setCursor(line: position.line, col: position.col)
     }
 
+    public func select(_ range: TextRange) {
+        selectionAnchor = clamped(range.start)
+        setCursor(line: range.end.line, col: range.end.col)
+    }
+
     public func selectedText() -> String? {
         guard let range = selection else { return nil }
         let (s, e) = (range.start, range.end)

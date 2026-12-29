@@ -167,7 +167,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     /// Runs a command only while nothing else owns the keyboard.
     private func run(_ body: (AppModel) -> Void) {
         guard let model else { return }
-        if fieldEditor != nil || window?.attachedSheet != nil || NSApp.modalWindow != nil { return }
+        let inSearch = rootView?.searchBar.activeField(in: window) != nil
+        if (fieldEditor != nil && !inSearch) || window?.attachedSheet != nil || NSApp.modalWindow != nil { return }
         if rootView?.editorView.hasMarkedText() == true { return }
         if case .none = model.overlay { body(model) }
     }
@@ -189,6 +190,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case #selector(menuRedo(_:)): return fieldEditor != nil || (canEdit && model.curBuf().canRedo())
         case #selector(menuCut(_:)), #selector(menuPaste(_:)), #selector(menuSelectAll(_:)):
             return fieldEditor != nil || canEdit
+        case #selector(menuFind(_:)), #selector(menuReplace(_:)), #selector(menuFindNext(_:)), #selector(menuFindPrevious(_:)): return canEdit
         case #selector(menuCopy(_:)): return fieldEditor != nil || inEditor
         default: return true
         }
@@ -210,6 +212,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func menuCopy(_ sender: Any?) { edit(#selector(NSText.copy(_:))) { $0.menuCopy() } }
     @objc func menuPaste(_ sender: Any?) { edit(#selector(NSText.paste(_:))) { $0.menuPaste() } }
     @objc func menuSelectAll(_ sender: Any?) { edit(#selector(NSText.selectAll(_:))) { $0.menuSelectAll() } }
+    @objc func menuFind(_ sender: Any?) { runSearch { $0.openSearch(replace: false) } }
+    @objc func menuReplace(_ sender: Any?) { runSearch { $0.openSearch(replace: true) } }
+    @objc func menuFindNext(_ sender: Any?) { runSearch { $0.findNext() } }
+    @objc func menuFindPrevious(_ sender: Any?) { runSearch { $0.findNext(backward: true) } }
+
+    private func runSearch(_ body: (AppModel) -> Void) {
+        if let rootView, rootView.searchBar.activeField(in: window) != nil, let model {
+            body(model)
+            return
+        }
+        run(body)
+    }
     @objc func menuToggleMarkdown(_ sender: Any?) { model?.toggleMarkdownView() }
     @objc func menuZoomIn(_ sender: Any?) { model?.zoomInFont() }
     @objc func menuZoomOut(_ sender: Any?) { model?.zoomOutFont() }
@@ -260,6 +274,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         addCommandItem(editMenu, "コピー", #selector(menuCopy(_:)), "c")
         addCommandItem(editMenu, "貼り付け", #selector(menuPaste(_:)), "v")
         addCommandItem(editMenu, "すべて選択", #selector(menuSelectAll(_:)), "a")
+        editMenu.addItem(.separator())
+        addCommandItem(editMenu, "検索...", #selector(menuFind(_:)), "f")
+        addCommandItem(editMenu, "置換...", #selector(menuReplace(_:)), "f").keyEquivalentModifierMask = [.command, .option]
+        addCommandItem(editMenu, "次を検索", #selector(menuFindNext(_:)), "g")
+        addCommandItem(editMenu, "前を検索", #selector(menuFindPrevious(_:)), "g", shift: true)
         editItem.submenu = editMenu
         main.addItem(editItem)
 
@@ -327,7 +346,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
 private final class MainMenu: NSMenu {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
-        guard flags == [.command] || flags == [.command, .shift] else { return false }
+        guard flags == [.command] || flags == [.command, .shift] || flags == [.command, .option] else { return false }
         return super.performKeyEquivalent(with: event)
     }
 }

@@ -53,6 +53,10 @@
   キーボードやマウスでの範囲選択、すべて選択、元に戻す・やり直す、切り取り・コピー・貼り付けに対応しています。選択範囲がないときの切り取り・コピーは行単位です。標準の「開く」「保存」パネルを使います。  
   Select text with the keyboard or mouse, select all, undo/redo, and cut, copy, and paste. Without a selection, cut and copy act on the current line. Uses the standard macOS Open and Save panels.
 
+- **検索と置換 / Search and replace**  
+  インクリメンタル検索、一致箇所の強調表示、マッチ数の表示、1件ずつまたは一括の置換に対応しています。複数行を選択して置換を開くと、選択範囲内だけを置換します。  
+  Incremental search with highlighted matches and a match count, plus single or bulk replacement, optionally limited to a selection.
+
 - **セキュリティ / Security**  
   App Sandbox と Hardened Runtime を有効にしています。ファイルへのアクセスは、ユーザーが選択したファイルとフォルダに限られます。  
   Runs inside the App Sandbox with the Hardened Runtime. File access is limited to files and folders you choose.
@@ -85,6 +89,8 @@ On Mac keyboards you may need to hold `fn` (Globe) with `F1`–`F10`. This can b
 | `ESC` / `Control+K` → `Q` / `F9` | Switch to 2-pane filer | 2画面ファイラーへ切替 |
 | `F1` | Toggle help | ヘルプ表示 |
 | `F2` / `F3` | New buffer / Open file | 新規バッファ / ファイルを開く |
+| `Control+Q` → `F` / `A` | Search / Replace | 検索 / 置換 |
+| `Control+L` (`Control+Shift+L`) | Find next (previous) | 次（前）を検索 |
 | `Shift` + arrows / `Home` / `End` / `PageUp` / `PageDown` | Extend selection | 範囲選択 |
 | Drag / `Shift` + click | Select with mouse / extend selection | マウスで範囲選択 / 選択を拡張 |
 | `Option+←` / `Option+→` (`+Shift`) | Move by word (extend selection) | 単語単位の移動（範囲選択） |
@@ -95,6 +101,8 @@ On Mac keyboards you may need to hold `fn` (Globe) with `F1`–`F10`. This can b
 | :--- | :--- | :--- |
 | `Command+A` | Select all | すべて選択 |
 | `Command+C` / `X` / `V` | Copy / Cut / Paste | コピー / 切り取り / 貼り付け |
+| `Command+F` / `Option+Command+F` | Search / Replace (`Enter` next or replace, `Command+Return` replace all, `ESC` close) | 検索 / 置換（`Enter` で次または1件置換、`⌘Return` で全置換、`ESC` で閉じる） |
+| `Command+G` / `Shift+Command+G` | Find next / previous | 次 / 前を検索 |
 | `Command+Z` / `Shift+Command+Z` | Undo / Redo | 元に戻す / やり直す |
 | `Command+N` / `O` | New buffer / Open file | 新規バッファ / ファイルを開く |
 | `Command+S` / `Shift+Command+S` | Save / Save As | 上書き保存 / 名前を付けて保存 |
@@ -185,7 +193,7 @@ A file passed through `--args` may be blocked by the App Sandbox. Use `open -a` 
 - [x] Markdown ビュー、フォントサイズ変更 / Markdown view and font scaling
 - [x] App Sandbox、Finder からのファイルオープン / App Sandbox and opening files from Finder
 - [x] 範囲選択、macOS 標準ショートカット / Range selection and standard macOS shortcuts
-- [ ] 検索と置換 / Search and replace
+- [x] 検索と置換 / Search and replace
 - [ ] Shift_JIS / EUC-JP 対応 / Shift_JIS and EUC-JP support
 - [ ] 設定ファイル / Configuration file
 
@@ -201,7 +209,7 @@ LZ Editor for Mac は、**Touryu Tamane** 氏が作成・公開した **LZ Edito
 - Author / 作者: [Touryu Tamane](https://github.com/TouryuTamane)
 - License / ライセンス: [MIT License](LICENSE) © 2026 Touryu Tamane
 - Base commit / ベースにしたコミット: [`adab5d2`](https://github.com/TouryuTamane/lz-editor/commit/adab5d2b9cf97fb468be8c7661bcca8fd0c246c4)
-- Referenced upstream features / 参考にした上流機能: v0.4.0–v0.8.0 (range selection) / 範囲選択
+- Referenced upstream features / 参考にした上流機能: v0.3.0–v0.8.0 (range selection, search and replace) / 範囲選択、検索・置換
 
 Thank you, Touryu Tamane, for releasing LZ Editor as open source. The diamond cursor, the 2-pane filer, and the PC-98 aesthetic come from the original project and have been reimplemented here in Swift for macOS.  
 Touryu Tamane 氏が LZ Editor をオープンソースとして公開してくださったことに感謝します。ダイヤモンドカーソル、2画面ファイラー、PC-98 風のデザインはオリジナルの成果であり、このプロジェクトではそれらを macOS 向けに Swift で再実装しています。
