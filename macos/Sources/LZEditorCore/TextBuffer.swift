@@ -53,6 +53,7 @@ public final class TextBuffer {
         didSet { wrapColumn = nil }
     }
     public var encoding: String
+    var shiftJISLayout = ShiftJISLayout()
     public var lineEnding: String
     var selectionAnchor: TextPosition?
     var rectState: RectSelectionState?
@@ -70,7 +71,7 @@ public final class TextBuffer {
         filePath = nil
         dirty = false
         revision = 0
-        encoding = "UTF-8"
+        encoding = TextEncoding.utf8
         lineEnding = "\n"
     }
 
@@ -80,7 +81,15 @@ public final class TextBuffer {
             throw PathSecurityError.tooLarge(size)
         }
         let data = try Data(contentsOf: url, options: [.mappedIfSafe])
-        guard let raw = String(data: data, encoding: .utf8) else {
+        let buffer = TextBuffer()
+        let raw: String
+        if let text = String(data: data, encoding: .utf8) {
+            raw = text
+        } else if let decoded = ShiftJIS.decode(data) {
+            raw = decoded.text
+            buffer.encoding = TextEncoding.shiftJIS
+            buffer.shiftJISLayout = decoded.layout
+        } else {
             throw PathSecurityError.unreadable
         }
         let lineEnding = raw.contains("\r\n") ? "\r\n" : "\n"
@@ -89,7 +98,6 @@ public final class TextBuffer {
         if lines.isEmpty {
             lines = [""]
         }
-        let buffer = TextBuffer()
         buffer.lines = lines
         buffer.filePath = url
         buffer.lineEnding = lineEnding
@@ -97,9 +105,9 @@ public final class TextBuffer {
         return buffer
     }
 
-    public func save(to url: URL) throws {
-        let content = lines.joined(separator: lineEnding)
-        try content.write(to: url, atomically: true, encoding: .utf8)
+    public func save(to url: URL, replacingUnmappable: Bool = false) throws {
+        let content = try encodedContent(replacingUnmappable: replacingUnmappable)
+        try content.write(to: url, options: .atomic)
         filePath = url
         dirty = false
         for i in undoStack.indices {

@@ -33,6 +33,10 @@
   macOS 標準のヒラギノフォントで日本語を表示し、入力ソースの変換中の文字をカーソル位置に表示します。  
   Renders Japanese with the system Hiragino fonts and shows IME composition inline at the cursor.
 
+- **Shift_JIS / CP932**  
+  UTF-8 として読めないファイルは Shift_JIS（CP932）として開き、同じ文字コードで保存します。PC-98 の罫線コードにも対応しています。Shift_JIS で表せない文字がある場合は、保存前に UTF-8 で保存するかを選べます。  
+  Files that are not valid UTF-8 open and save as Shift_JIS (CP932), including PC-98 box-drawing codes. When a character cannot be stored, you can save as UTF-8 instead.
+
 - **VZ 互換キーバインド / VZ-style keybindings**  
   ダイヤモンドカーソル（`Control+E/S/D/X`）、単語移動、2段階コマンド（`Control+Q`、`Control+K`）に対応しています。  
   Diamond cursor navigation, word movement, and two-stroke commands.
@@ -210,7 +214,8 @@ A file passed through `--args` may be blocked by the App Sandbox. Use `open -a` 
 - [x] 右端での折り返し / Word wrap
 - [x] 矩形選択 / Rectangular selection
 - [x] タブ、バッファ一覧、`^Q` での終了とバッファを閉じる操作 / Tabs, buffer list, and `^Q` close and quit
-- [ ] Shift_JIS / EUC-JP 対応 / Shift_JIS and EUC-JP support
+- [x] Shift_JIS（CP932）対応 / Shift_JIS (CP932) support
+- [ ] EUC-JP 対応 / EUC-JP support
 - [x] 設定の保存 / Saved settings
 
 ---
@@ -225,7 +230,7 @@ LZ Editor for Mac は、**Touryu Tamane** 氏が作成・公開した **LZ Edito
 - Author / 作者: [Touryu Tamane](https://github.com/TouryuTamane)
 - License / ライセンス: [MIT License](LICENSE) © 2026 Touryu Tamane
 - Base commit / ベースにしたコミット: [`adab5d2`](https://github.com/TouryuTamane/lz-editor/commit/adab5d2b9cf97fb468be8c7661bcca8fd0c246c4)
-- Referenced upstream features / 参考にした上流機能: v0.3.0–v0.8.0 (range selection, search and replace, settings, word wrap, rectangular selection, buffer switching) / 範囲選択、検索・置換、設定、折り返し、矩形選択、バッファ操作
+- Referenced upstream features / 参考にした上流機能: v0.3.0–v0.8.0 (range selection, search and replace, settings, word wrap, rectangular selection, buffer switching, Shift_JIS) / 範囲選択、検索・置換、設定、折り返し、矩形選択、バッファ操作、Shift_JIS
 
 Thank you, Touryu Tamane, for releasing LZ Editor as open source. The diamond cursor, the 2-pane filer, and the PC-98 aesthetic come from the original project and have been reimplemented here in Swift for macOS.  
 Touryu Tamane 氏が LZ Editor をオープンソースとして公開してくださったことに感謝します。ダイヤモンドカーソル、2画面ファイラー、PC-98 風のデザインはオリジナルの成果であり、このプロジェクトではそれらを macOS 向けに Swift で再実装しています。
