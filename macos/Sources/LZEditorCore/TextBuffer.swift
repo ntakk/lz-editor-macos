@@ -327,6 +327,25 @@ public final class TextBuffer {
         revision &+= 1
     }
 
+    /// Replaces ordered, non-overlapping matches as a single undoable edit.
+    func replaceMatches(_ matches: [SearchMatch], with text: String) {
+        guard let first = matches.first else { return }
+        pushUndoSnapshot()
+        clearSelection()
+        preferredVisualCol = nil
+        for match in matches.reversed() {
+            var line = lines[match.line]
+            let a = stringIndex(in: line, scalarOffset: match.range.lowerBound)
+            let b = stringIndex(in: line, scalarOffset: match.range.upperBound)
+            line.replaceSubrange(a..<b, with: text)
+            lines[match.line] = line
+        }
+        cursorLine = first.line
+        cursorCol = first.range.lowerBound + scalarCount(text)
+        dirty = true
+        revision &+= 1
+    }
+
     @discardableResult
     public func deleteSelection() -> Bool {
         guard hasSelection else {

@@ -71,7 +71,7 @@ final class SelectionInputTests: XCTestCase {
         key(125, "", .command)
         XCTAssertEqual(buf.cursor, TextPosition(line: 2, col: 4))
 
-        XCTAssertFalse(key(3, "f", .command))
+        XCTAssertFalse(key(14, "e", .command))
         XCTAssertFalse(key(13, "w", .command))
     }
 

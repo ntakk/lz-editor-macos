@@ -11,6 +11,7 @@ final class RootView: NSView {
     let filerView = FilerView()
     let markdownView = MarkdownView()
     private let overlayView = OverlayView()
+    let searchBar = SearchBarView()
     private var eventMonitor: Any?
 
     override var isFlipped: Bool { true }
@@ -24,6 +25,8 @@ final class RootView: NSView {
         filerView.model = model
         markdownView.model = model
         overlayView.model = model
+        searchBar.model = model
+        searchBar.isHidden = true
         overlayView.isHidden = true
         addSubview(menuBar)
         addSubview(statusBar)
@@ -32,6 +35,7 @@ final class RootView: NSView {
         addSubview(filerView)
         addSubview(markdownView)
         addSubview(fkeyBar)
+        addSubview(searchBar)
         addSubview(overlayView)
         installEventMonitor()
     }
@@ -60,7 +64,10 @@ final class RootView: NSView {
             y += 24
         }
         let fkeyH: CGFloat = 34
-        let center = NSRect(x: 0, y: y, width: bounds.width, height: max(bounds.height - y - fkeyH, 40))
+        let searchH = model.searchIsVisible ? searchBar.preferredHeight : 0
+        searchBar.isHidden = searchH == 0
+        searchBar.frame = NSRect(x: 0, y: bounds.height - fkeyH - searchH, width: bounds.width, height: searchH)
+        let center = NSRect(x: 0, y: y, width: bounds.width, height: max(bounds.height - y - fkeyH - searchH, 40))
         editorView.frame = center
         filerView.frame = center
         markdownView.frame = center
@@ -82,6 +89,21 @@ final class RootView: NSView {
         markdownView.reload()
         refreshVisibility()
         redrawChrome()
+        if model.searchIsVisible {
+            searchBar.isHidden = false
+            if model.pendingSearchFocus != nil || searchBar.frame.height != searchBar.preferredHeight { layout() }
+            searchBar.sync()
+            if let field = model.pendingSearchFocus {
+                model.pendingSearchFocus = nil
+                searchBar.layoutSubtreeIfNeeded()
+                searchBar.focus(field)
+            } else if searchBar.activeField(in: window) == .replace && !model.search.showsReplace {
+                focusCanvas()
+            }
+        } else {
+            model.pendingSearchFocus = nil
+            searchBar.isHidden = true
+        }
         let showOverlay: Bool
         if case .none = model.overlay {
             showOverlay = false
@@ -372,6 +394,9 @@ final class RootView: NSView {
         if model.openMenu != nil && !event.modifierFlags.contains(.command) {
             return handleMenuKey(event)
         }
+        if model.searchIsVisible, let field = searchBar.activeField(in: window) {
+            return handleSearchKey(event, field: field)
+        }
         switch model.mode {
         case .editor:
             return handleEditorKey(event)
@@ -485,6 +510,11 @@ final class RootView: NSView {
             }
         }
 
+        if event.keyCode == 53 && model.searchIsVisible {
+            model.closeSearch()
+            return true
+        }
+
         if event.keyCode == 53 {
             if case .help = model.overlay {
                 model.overlay = .none
@@ -552,13 +582,16 @@ final class RootView: NSView {
                 return true
             case "q":
                 model.prefix = .ctrlQ
-                model.statusMessage = "^Q  [S:行頭  D:行末  R:先頭  C:末尾  ESC:取消]"
+                model.statusMessage = "^Q  [S:行頭 D:行末 R:先頭 C:末尾 F:検索 A:置換]"
                 model.notify()
                 return true
             case "k":
                 model.prefix = .ctrlK
                 model.statusMessage = "^K  [D:保存  V:MDビュー切替  Q:ファイラー  ESC:取消]"
                 model.notify()
+                return true
+            case "l":
+                if !inView { model.findNext(backward: shift) }
                 return true
             case "r":
                 if inView { markdownView.scrollBy(-model.lineHeight * 8) } else { move(.pageUp(model.lastVisibleLines)) }
@@ -636,7 +669,12 @@ final class RootView: NSView {
 
     /// macOS-standard Command shortcuts. Control stays reserved for VZ operations.
     private func handleCommandKey(_ event: NSEvent, chars: String, shift: Bool, inView: Bool) -> Bool {
-        if event.modifierFlags.contains(.control) || event.modifierFlags.contains(.option) { return false }
+        if event.modifierFlags.contains(.control) { return false }
+        if event.modifierFlags.contains(.option) {
+            guard chars == "f" && !shift else { return false }
+            model.executeMenuAction(.replace)
+            return true
+        }
         model.prefix = .none
         if model.openMenu != nil {
             model.openMenu = nil
@@ -673,10 +711,56 @@ final class RootView: NSView {
         case ("s", true): action = .saveAs
         case ("n", false): action = .newBuffer
         case ("o", false): action = .openFile
+        case ("f", false): action = .find
+        case ("g", false): action = .findNext
+        case ("g", true): action = .findPrevious
         default: return false
         }
         model.executeMenuAction(action)
         return true
+    }
+
+    /// Keys while a search field has focus. Everything else edits the field itself.
+    private func handleSearchKey(_ event: NSEvent, field: SearchField) -> Bool {
+        if let editor = window?.firstResponder as? NSTextView, editor.hasMarkedText() { return false }
+        let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
+        let shift = flags.contains(.shift)
+        switch event.keyCode {
+        case 53:
+            model.closeSearch()
+            return true
+        case 36, 76:
+            if model.search.showsReplace && (flags.contains(.command) || flags.contains(.control)) {
+                model.replaceAll()
+            } else if shift {
+                model.findNext(backward: true)
+            } else if field == .replace {
+                model.replaceOne()
+            } else {
+                model.findNext()
+            }
+            return true
+        case 48 where !flags.contains(.command) && !flags.contains(.control):
+            if model.search.showsReplace {
+                model.pendingSearchFocus = field == .find ? .replace : .find
+                model.notify()
+            }
+            return true
+        default:
+            break
+        }
+        if chars == "l" && (flags == [.control] || flags == [.control, .shift]) {
+            model.findNext(backward: shift)
+            return true
+        }
+        if flags.contains(.command) && ["f", "g"].contains(chars) {
+            return handleCommandKey(event, chars: chars, shift: shift, inView: false)
+        }
+        if functionKey(event) != nil {
+            return handleEditorKey(event)
+        }
+        return false
     }
 
     private func handlePrefix(_ chars: String, inView: Bool) -> Bool {
@@ -697,6 +781,10 @@ final class RootView: NSView {
             case "c":
                 if inView { model.curSlot().mdScrollY = 1_000_000 } else { model.curBuf().move(.docEnd, extendingSelection: false); model.needScrollToCursor = true }
                 model.statusMessage = "ファイル末尾へ移動 (^Q^C)"
+            case "f":
+                if !inView { model.openSearch(replace: false); return true }
+            case "a":
+                if !inView { model.openSearch(replace: true); return true }
             default:
                 model.statusMessage = "未定義の ^Q コマンド: \(chars)"
             }

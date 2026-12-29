@@ -64,6 +64,9 @@ enum Theme {
     static let selectionBg = NSColor(srgbRed: 230 / 255, green: 210 / 255, blue: 40 / 255, alpha: 1)
     static let selectionFg = NSColor(srgbRed: 8 / 255, green: 24 / 255, blue: 56 / 255, alpha: 1)
 
+    static let searchBg = NSColor(srgbRed: 46 / 255, green: 120 / 255, blue: 110 / 255, alpha: 1)
+    static let searchScopeBg = NSColor(srgbRed: 40 / 255, green: 60 / 255, blue: 110 / 255, alpha: 1)
+
     static let defaultFontSize: CGFloat = 16
     static let minFontSize: CGFloat = 10
     static let maxFontSize: CGFloat = 36

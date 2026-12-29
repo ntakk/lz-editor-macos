@@ -49,7 +49,9 @@ final class OverlayView: NSView, NSTextFieldDelegate {
         var isHelp = false
         if case .help? = model?.overlay { isHelp = true }
         let w: CGFloat = isHelp ? 540 : 460
-        let bodyH: CGFloat = isHelp ? 170 : 90
+        let bodyH: CGFloat = isHelp
+            ? min(ceil(bodyLabel.sizeThatFits(NSSize(width: w - 32, height: .greatestFiniteMagnitude)).height) + 8, max(bounds.height - 120, 90))
+            : 90
         let h: CGFloat = isHelp ? bodyH + 100 : 220
         panel.frame = NSRect(x: (bounds.width - w) / 2, y: (bounds.height - h) / 2, width: w, height: h)
         titleLabel.frame = NSRect(x: 16, y: 14, width: w - 32, height: 22)
@@ -166,6 +168,8 @@ final class OverlayView: NSView, NSTextFieldDelegate {
             ⌘A  すべて選択    ⌘C / ⌘X / ⌘V  コピー・切り取り・貼り付け
             ⌘Z / ⇧⌘Z  元に戻す・やり直す
             ⌘N / ⌘O / ⌘S  新規・開く・保存
+            ⌘F / ⌃Q F  検索    ⌥⌘F / ⌃Q A  置換
+            ⌘G / ⌃L  次を検索    ⇧ 併用で前を検索
             """
         }
         return """

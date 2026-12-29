@@ -48,6 +48,7 @@ enum MenuAction {
     case undo, redo, cut, copy, paste, selectAll, deleteLine, moveLineStart, moveLineEnd
     case toggleMarkdownView, fontZoomIn, fontZoomOut, fontReset, nextBuffer
     case showHelp, showAbout
+    case find, replace, findNext, findPrevious
 }
 
 enum EditorAction {
@@ -120,7 +121,17 @@ final class AppModel {
 
     var mode: AppMode = .editor
     var buffers: [BufferSlot]
-    var activeBuf = 0
+    var activeBuf = 0 {
+        willSet {
+            if newValue != activeBuf {
+                search.scope = nil
+                search.scopeEnabled = false
+            }
+        }
+    }
+    let search = SearchState()
+    var searchOrigin = TextPosition(line: 0, col: 0)
+    var pendingSearchFocus: SearchField?
     var filer: FilerState
     var prefix: PrefixKey = .none
     var statusMessage: String
@@ -206,6 +217,7 @@ final class AppModel {
     func resetFontSize() { setFontSize(Theme.defaultFontSize) }
 
     func toggleMarkdownView() {
+        if search.isOpen { closeSearch() }
         prefix = .none
         imePreedit = ""
         curSlot().markdownView.toggle()
@@ -219,6 +231,7 @@ final class AppModel {
     }
 
     func enterFiler() {
+        if search.isOpen { closeSearch() }
         prefix = .none
         imePreedit = ""
         overlay = .none
@@ -453,6 +466,8 @@ final class AppModel {
     func forceCloseBuffer(_ idx: Int) {
         guard buffers.indices.contains(idx) else { return }
         let closed = buffers[idx].buffer.displayName()
+        search.scope = nil
+        search.scopeEnabled = false
         prefix = .none
         imePreedit = ""
         if buffers.count <= 1 {
@@ -794,6 +809,11 @@ final class AppModel {
                 .item("貼り付け", shortcut: "⌘V / ⌃V", action: .paste, enabled: canEdit),
                 .item("すべて選択", shortcut: "⌘A", action: .selectAll, enabled: canEdit),
                 .separator,
+                .item("検索...", shortcut: "⌘F / ⌃Q F", action: .find, enabled: canEdit),
+                .item("置換...", shortcut: "⌥⌘F / ⌃Q A", action: .replace, enabled: canEdit),
+                .item("次を検索", shortcut: "⌘G / ⌃L", action: .findNext, enabled: canEdit),
+                .item("前を検索", shortcut: "⇧⌘G / ⌃⇧L", action: .findPrevious, enabled: canEdit),
+                .separator,
                 .item("現在行の削除", shortcut: "⌃Y / F6", action: .deleteLine, enabled: canEdit),
                 .item(inMd ? "ドキュメント先頭へ" : "行頭へ移動", shortcut: inMd ? "⌃Q R / F4" : "⌃Q S / F4", action: .moveLineStart, enabled: inEditor),
                 .item(inMd ? "ドキュメント末尾へ" : "行末へ移動", shortcut: inMd ? "⌃Q C / F5" : "⌃Q D / F5", action: .moveLineEnd, enabled: inEditor),
@@ -845,6 +865,10 @@ final class AppModel {
         case .copy: menuCopy()
         case .paste: menuPaste()
         case .selectAll: menuSelectAll()
+        case .find: openSearch(replace: false)
+        case .replace: openSearch(replace: true)
+        case .findNext: findNext()
+        case .findPrevious: findNext(backward: true)
         case .deleteLine: executeEditorAction(.deleteLine)
         case .moveLineStart: executeEditorAction(.moveLineStart)
         case .moveLineEnd: executeEditorAction(.moveLineEnd)

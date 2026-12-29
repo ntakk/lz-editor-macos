@@ -107,6 +107,11 @@ final class EditorView: NSView, NSTextInputClient {
 
         NSGraphicsContext.current?.saveGraphicsState()
         editorRect.clip()
+        let found = model.searchIsVisible ? model.search.matches(in: buf) : []
+        let scope = model.searchIsVisible ? model.search.activeScope : nil
+        func width(_ line: String, upTo col: Int) -> CGFloat {
+            col == 0 ? 0 : textSize(expandTabsForDisplay(substring(line, scalarRange: 0..<col)), font: font).width
+        }
         for lineIdx in firstLine..<endLine {
             let y = topPad + CGFloat(lineIdx) * lineHeight - slot.scrollY
             let isCurrent = lineIdx == buf.cursorLine
@@ -126,6 +131,18 @@ final class EditorView: NSView, NSTextInputClient {
             let textX = editorRect.minX + leftPad - slot.scrollX
             let textY = y + (lineHeight - model.fontSize) * 0.42
             let line = buf.lines[lineIdx]
+            if let scope, lineIdx >= scope.start.line, lineIdx <= scope.end.line {
+                let a = lineIdx == scope.start.line ? scope.start.col : 0
+                let b = lineIdx == scope.end.line ? scope.end.col : scalarCount(line)
+                let x0 = width(line, upTo: a)
+                Theme.searchScopeBg.setFill()
+                NSRect(x: textX + x0, y: y, width: width(line, upTo: b) - x0, height: lineHeight).fill()
+            }
+            for m in matches(onLine: lineIdx, in: found) where !(isCurrent && !preedit.isEmpty) {
+                let x0 = width(line, upTo: m.range.lowerBound)
+                Theme.searchBg.setFill()
+                NSRect(x: textX + x0, y: y, width: width(line, upTo: m.range.upperBound) - x0, height: lineHeight).fill()
+            }
             if !(isCurrent && !preedit.isEmpty), let selected = buf.selectedColumns(onLine: lineIdx) {
                 let before = expandTabsForDisplay(substring(line, scalarRange: 0..<selected.range.lowerBound))
                 let middle = expandTabsForDisplay(substring(line, scalarRange: selected.range))
@@ -205,6 +222,16 @@ final class EditorView: NSView, NSTextInputClient {
             let thumbY = (slot.scrollY / maxScrollY) * trackH
             Theme.borderBlue.setFill()
             NSBezierPath(roundedRect: NSRect(x: sbRect.minX + 2, y: thumbY, width: scrollbarW - 4, height: thumbH), xRadius: 3, yRadius: 3).fill()
+        }
+        if !found.isEmpty {
+            Theme.searchBg.setFill()
+            var lastY: CGFloat = -1
+            for m in found {
+                let tickY = (CGFloat(m.line) * lineHeight / max(totalContentH, viewportH)) * (sbRect.height - 2) + topPad / 2
+                if tickY - lastY < 2 { continue }
+                lastY = tickY
+                NSRect(x: sbRect.minX + 1, y: tickY, width: 4, height: 2).fill()
+            }
         }
     }
 
