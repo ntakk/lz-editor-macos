@@ -1,11 +1,14 @@
 import AppKit
 import LZEditorCore
 
-final class AppDelegate: NSObject, NSApplicationDelegate, AppModelDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, AppModelDelegate {
     private var window: NSWindow?
     private var model: AppModel?
     private var rootView: RootView?
     private var pendingOpenURLs: [URL] = []
+    private var editorShortcuts: [(NSMenuItem, String)] = []
+    private var filerMenuItem: NSMenuItem?
+    private var menuShortcutMode: AppMode = .editor
 
     func applicationWillFinishLaunching(_ notification: Notification) {
         NSAppleEventManager.shared().setEventHandler(
@@ -69,6 +72,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, AppModelDelegate {
         window.title = "LZ Editor"
         window.center()
         window.isReleasedWhenClosed = false
+        window.delegate = self
         let root = RootView(model: model)
         window.contentView = root
         model.window = window
@@ -81,8 +85,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, AppModelDelegate {
         model.syncWindowTitle()
 
         if !BookmarkStore.shared.hasAnyGrant && initial == nil {
-            model.overlay = .grantAccess
-            model.notify()
+            DispatchQueue.main.async {
+                if !BookmarkStore.shared.hasAnyGrant {
+                    model.promptFolderAccess()
+                }
+            }
         }
 
         for url in pendingOpenURLs.dropFirst() {
@@ -126,12 +133,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, AppModelDelegate {
             return .terminateNow
         }
         if model.hasAnyDirtyBuffer() {
-            model.overlay = .confirmQuit
-            model.notify()
+            DispatchQueue.main.async { model.confirmQuit() }
             return .terminateCancel
         }
         BookmarkStore.shared.stopAll()
         return .terminateNow
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if let model, !model.allowQuitWithoutPrompt, model.hasAnyDirtyBuffer() {
+            model.confirmQuit()
+            return false
+        }
+        return true
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
@@ -139,6 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, AppModelDelegate {
     }
 
     func appModelDidChange(_ model: AppModel) {
+        syncMenuShortcuts()
         rootView?.refresh()
     }
 
@@ -170,33 +185,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate, AppModelDelegate {
         model?.notify()
     }
     @objc func menuAbout(_ sender: Any?) {
-        model?.overlay = .about
-        model?.notify()
+        model?.showAboutPanel()
     }
     @objc func menuGrantAccess(_ sender: Any?) {
         model?.requestFolderAccess()
     }
 
     private func buildMainMenu() -> NSMenu {
-        let main = NSMenu()
+        let main = MainMenu()
 
         let appItem = NSMenuItem()
         let appMenu = NSMenu()
-        appMenu.addItem(withTitle: "LZ Editor について", action: #selector(menuAbout(_:)), keyEquivalent: "")
+        appMenu.addItem(withTitle: "\(Theme.appName) について", action: #selector(menuAbout(_:)), keyEquivalent: "")
         appMenu.addItem(.separator())
-        appMenu.addItem(withTitle: "終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let quit = appMenu.addItem(withTitle: "終了", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        quit.keyEquivalentModifierMask = [.command]
         appItem.submenu = appMenu
         main.addItem(appItem)
 
         let fileItem = NSMenuItem()
         let fileMenu = NSMenu(title: "ファイル")
-        fileMenu.addItem(withTitle: "新規作成", action: #selector(menuNew(_:)), keyEquivalent: "")
-        fileMenu.addItem(withTitle: "ファイルを開く...", action: #selector(menuOpen(_:)), keyEquivalent: "")
-        fileMenu.addItem(withTitle: "上書き保存", action: #selector(menuSave(_:)), keyEquivalent: "")
+        addShortcutItem(fileMenu, "新規作成", #selector(menuNew(_:)), function: NSF2FunctionKey, editorOnly: true)
+        addShortcutItem(fileMenu, "ファイルを開く...", #selector(menuOpen(_:)), function: NSF3FunctionKey, editorOnly: true)
+        addShortcutItem(fileMenu, "上書き保存", #selector(menuSave(_:)), function: NSF10FunctionKey, editorOnly: true)
         fileMenu.addItem(withTitle: "名前を付けて保存...", action: #selector(menuSaveAs(_:)), keyEquivalent: "")
         fileMenu.addItem(withTitle: "現在のバッファを閉じる", action: #selector(menuCloseBuffer(_:)), keyEquivalent: "")
         fileMenu.addItem(.separator())
-        fileMenu.addItem(withTitle: "2画面ファイラーへ切替", action: #selector(menuToggleFiler(_:)), keyEquivalent: "")
+        filerMenuItem = addShortcutItem(fileMenu, "2画面ファイラーへ切替", #selector(menuToggleFiler(_:)), function: NSF9FunctionKey)
         fileMenu.addItem(withTitle: "フォルダへのアクセスを許可...", action: #selector(menuGrantAccess(_:)), keyEquivalent: "")
         fileItem.submenu = fileMenu
         main.addItem(fileItem)
@@ -207,31 +222,70 @@ final class AppDelegate: NSObject, NSApplicationDelegate, AppModelDelegate {
         editMenu.addItem(withTitle: "やり直す", action: #selector(menuRedo(_:)), keyEquivalent: "")
         editMenu.addItem(.separator())
         editMenu.addItem(withTitle: "切り取り (現在行)", action: #selector(menuCut(_:)), keyEquivalent: "")
-        editMenu.addItem(withTitle: "コピー (現在行)", action: #selector(menuCopy(_:)), keyEquivalent: "")
-        editMenu.addItem(withTitle: "貼り付け", action: #selector(menuPaste(_:)), keyEquivalent: "")
+        addShortcutItem(editMenu, "コピー (現在行)", #selector(menuCopy(_:)), control: "c", editorOnly: true)
+        addShortcutItem(editMenu, "貼り付け", #selector(menuPaste(_:)), control: "v", editorOnly: true)
         editItem.submenu = editMenu
         main.addItem(editItem)
 
         let toolsItem = NSMenuItem()
         let toolsMenu = NSMenu(title: "ツール")
-        toolsMenu.addItem(withTitle: "Markdown ビュー切替", action: #selector(menuToggleMarkdown(_:)), keyEquivalent: "")
-        toolsMenu.addItem(withTitle: "フォントサイズ拡大", action: #selector(menuZoomIn(_:)), keyEquivalent: "")
-        toolsMenu.addItem(withTitle: "フォントサイズ縮小", action: #selector(menuZoomOut(_:)), keyEquivalent: "")
-        toolsMenu.addItem(withTitle: "フォントサイズリセット", action: #selector(menuZoomReset(_:)), keyEquivalent: "")
-        toolsMenu.addItem(withTitle: "次のバッファへ切替", action: #selector(menuNextBuffer(_:)), keyEquivalent: "")
+        addShortcutItem(toolsMenu, "Markdown ビュー切替", #selector(menuToggleMarkdown(_:)), control: "p", editorOnly: true)
+        addShortcutItem(toolsMenu, "フォントサイズ拡大", #selector(menuZoomIn(_:)), control: "+")
+        addShortcutItem(toolsMenu, "フォントサイズ縮小", #selector(menuZoomOut(_:)), control: "-")
+        addShortcutItem(toolsMenu, "フォントサイズリセット", #selector(menuZoomReset(_:)), control: "0")
+        addShortcutItem(toolsMenu, "次のバッファへ切替", #selector(menuNextBuffer(_:)), control: "w", editorOnly: true)
         toolsItem.submenu = toolsMenu
         main.addItem(toolsItem)
 
         let helpItem = NSMenuItem()
         let helpMenu = NSMenu(title: "ヘルプ")
-        helpMenu.addItem(withTitle: "キーバインド・操作ヘルプ", action: #selector(menuHelp(_:)), keyEquivalent: "")
+        addShortcutItem(helpMenu, "キーバインド・操作ヘルプ", #selector(menuHelp(_:)), function: NSF1FunctionKey)
         helpItem.submenu = helpMenu
         main.addItem(helpItem)
 
         for item in main.items {
             item.submenu?.items.forEach { $0.target = self }
         }
-        appMenu.items.forEach { if $0.action != #selector(NSApplication.terminate(_:)) { $0.target = self } }
+        quit.target = NSApp
         return main
+    }
+
+    @discardableResult
+    private func addShortcutItem(_ menu: NSMenu, _ title: String, _ action: Selector, function: Int, editorOnly: Bool = false) -> NSMenuItem {
+        let key = String(Character(Unicode.Scalar(function)!))
+        return addShortcutItem(menu, title, action, key: key, modifiers: [], editorOnly: editorOnly)
+    }
+
+    @discardableResult
+    private func addShortcutItem(_ menu: NSMenu, _ title: String, _ action: Selector, control key: String, editorOnly: Bool = false) -> NSMenuItem {
+        addShortcutItem(menu, title, action, key: key, modifiers: [.control], editorOnly: editorOnly)
+    }
+
+    private func addShortcutItem(_ menu: NSMenu, _ title: String, _ action: Selector, key: String, modifiers: NSEvent.ModifierFlags, editorOnly: Bool) -> NSMenuItem {
+        let item = menu.addItem(withTitle: title, action: action, keyEquivalent: key)
+        item.keyEquivalentModifierMask = modifiers
+        if editorOnly {
+            editorShortcuts.append((item, key))
+        }
+        return item
+    }
+
+    private func syncMenuShortcuts() {
+        guard let model, menuShortcutMode != model.mode else { return }
+        menuShortcutMode = model.mode
+        let inEditor = model.mode == .editor
+        for (item, key) in editorShortcuts {
+            item.keyEquivalent = inEditor ? key : ""
+        }
+        filerMenuItem?.title = inEditor ? "2画面ファイラーへ切替" : "エディタ画面へ戻る"
+    }
+}
+
+/// Shows the VZ-style shortcuts in the menu bar while leaving their handling to `RootView`.
+private final class MainMenu: NSMenu {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+        guard flags == [.command] else { return false }
+        return super.performKeyEquivalent(with: event)
     }
 }

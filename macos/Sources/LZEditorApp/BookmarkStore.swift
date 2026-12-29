@@ -63,6 +63,25 @@ final class BookmarkStore {
         accessed.removeAll()
     }
 
+    private let folderKey = "lz.editor.grantedFolderPath"
+
+    func rememberFolder(_ url: URL) {
+        UserDefaults.standard.set(url.standardizedFileURL.path, forKey: folderKey)
+    }
+
+    /// The folder the user chose for the filer, if its access was restored.
+    var rememberedFolder: URL? {
+        if let path = UserDefaults.standard.string(forKey: folderKey),
+           let url = accessed.first(where: { $0.standardizedFileURL.path == path }) {
+            return url
+        }
+        return accessed.first(where: { url in
+            var isDir: ObjCBool = false
+            return FileManager.default.fileExists(atPath: url.path, isDirectory: &isDir) && isDir.boolValue
+                && (try? FileManager.default.contentsOfDirectory(atPath: url.path)) != nil
+        })
+    }
+
     var hasAnyGrant: Bool {
         !accessed.isEmpty || ((UserDefaults.standard.array(forKey: defaultsKey) as? [Data])?.isEmpty == false)
     }

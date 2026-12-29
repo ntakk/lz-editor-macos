@@ -62,15 +62,12 @@ enum FilerAction {
 enum OverlayKind {
     case none
     case help
-    case about
     case rename(src: URL, name: String)
     case newFile(dir: URL)
     case newDir(dir: URL)
     case confirmCopyOrMove(isMove: Bool, targets: [FileEntry], dstDir: URL)
     case confirmDelete(targets: [FileEntry])
     case confirmCloseBuffer(idx: Int, name: String)
-    case confirmQuit
-    case grantAccess
 }
 
 struct MenuEntryModel {
@@ -142,7 +139,7 @@ final class AppModel {
 
     init(initialFile: URL?) {
         statusMessage = "VZ互換: ^E/^S/^D/^X移動  ^Wバッファ切替  ^P MDビュー  ESCファイラー  F1ヘルプ"
-        var initialDir = FileManager.default.homeDirectoryForCurrentUser
+        var initialDir = BookmarkStore.shared.rememberedFolder ?? FileManager.default.homeDirectoryForCurrentUser
         var initialBuffer = TextBuffer()
         if let path = initialFile {
             BookmarkStore.shared.startAccessing(path)
@@ -395,19 +392,44 @@ final class AppModel {
         }
     }
 
+    func promptFolderAccess() {
+        guard let window else { return }
+        let alert = NSAlert()
+        alert.alertStyle = .informational
+        alert.messageText = "フォルダへのアクセス許可"
+        alert.informativeText = "2画面ファイラーでフォルダを閲覧するには、アクセスの許可が必要です。ホームフォルダなどを選んでください。"
+        alert.addButton(withTitle: "フォルダを選ぶ...")
+        let cancel = alert.addButton(withTitle: "キャンセル")
+        cancel.keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: window) { [weak self] response in
+            guard let self else { return }
+            if response == .alertFirstButtonReturn {
+                DispatchQueue.main.async { self.requestFolderAccess() }
+            } else {
+                self.statusMessage = "フォルダへのアクセスは許可されませんでした。ファイルメニューから再許可できます。"
+                self.notify()
+                self.delegate?.appModelNeedsFirstResponder(self)
+            }
+        }
+    }
+
     func requestFolderAccess(completion: (() -> Void)? = nil) {
         let panel = NSOpenPanel()
-        panel.title = "LZ Editor - フォルダへのアクセスを許可"
-        panel.message = "App Sandbox のため、2画面ファイラーで閲覧するフォルダを選んでください。"
+        panel.title = "\(Theme.appName) - フォルダへのアクセスを許可"
+        panel.message = "2画面ファイラーで閲覧するフォルダを選んでください。"
+        panel.prompt = "許可"
         panel.canChooseFiles = false
         panel.canChooseDirectories = true
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = true
-        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser
+        if let pw = getpwuid(getuid()), let dir = pw.pointee.pw_dir {
+            panel.directoryURL = URL(fileURLWithPath: String(cString: dir), isDirectory: true)
+        }
         panel.beginSheetModal(for: window ?? NSApp.keyWindow ?? NSWindow()) { [weak self] result in
             guard let self else { return }
             if result == .OK, let url = panel.url {
                 BookmarkStore.shared.startAccessing(url)
+                BookmarkStore.shared.rememberFolder(url)
                 self.filer = FilerState(initialDir: url)
                 self.statusMessage = "フォルダへのアクセスを許可しました: \(url.path)"
             } else {
@@ -452,12 +474,98 @@ final class AppModel {
     }
 
     func requestQuit() {
-        if hasAnyDirtyBuffer() {
-            overlay = .confirmQuit
-            notify()
+        NSApp.terminate(nil)
+    }
+
+    private var isConfirmingQuit = false
+
+    func confirmQuit() {
+        guard !isConfirmingQuit else { return }
+        isConfirmingQuit = true
+        openMenu = nil
+        notify()
+
+        let dirty = buffers.filter { $0.buffer.dirty }.map { $0.buffer.displayName() }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        if dirty.count == 1 {
+            alert.messageText = "「\(dirty[0])」への変更を保存しますか？"
         } else {
-            NSApp.terminate(nil)
+            alert.messageText = "\(dirty.count)件の未保存の変更を保存しますか？"
         }
+        let names = dirty.count > 1 ? dirty.prefix(6).joined(separator: "\n") + (dirty.count > 6 ? "\n…" : "") + "\n\n" : ""
+        alert.informativeText = names + "保存しない場合、変更内容は失われます。"
+        alert.addButton(withTitle: "保存")
+        let cancel = alert.addButton(withTitle: "キャンセル")
+        cancel.keyEquivalent = "\u{1b}"
+        let discard = alert.addButton(withTitle: "保存せずに終了")
+        discard.hasDestructiveAction = true
+
+        let handle: (NSApplication.ModalResponse) -> Void = { [weak self] response in
+            guard let self else { return }
+            DispatchQueue.main.async {
+                self.isConfirmingQuit = false
+                switch response {
+                case .alertFirstButtonReturn:
+                    if self.saveDirtyBuffers() { self.quitNow() }
+                case .alertThirdButtonReturn:
+                    self.quitNow()
+                default:
+                    self.delegate?.appModelNeedsFirstResponder(self)
+                }
+            }
+        }
+
+        if let window, window.isVisible, window.attachedSheet == nil {
+            window.makeKeyAndOrderFront(nil)
+            alert.beginSheetModal(for: window, completionHandler: handle)
+        } else {
+            handle(alert.runModal())
+        }
+    }
+
+    private func quitNow() {
+        allowQuitWithoutPrompt = true
+        NSApp.terminate(nil)
+    }
+
+    private func saveDirtyBuffers() -> Bool {
+        for (index, slot) in buffers.enumerated() where slot.buffer.dirty {
+            let buffer = slot.buffer
+            let url: URL
+            if let path = buffer.filePath {
+                url = path
+            } else {
+                let panel = NSSavePanel()
+                panel.title = "\(Theme.appName) - 名前を付けて保存"
+                panel.message = "「\(buffer.displayName())」(\(index + 1)/\(buffers.count)) の保存先を選んでください。"
+                panel.canCreateDirectories = true
+                panel.directoryURL = filer.activePane().currentDir
+                panel.nameFieldStringValue = "untitled.txt"
+                guard panel.runModal() == .OK, let chosen = panel.url else {
+                    statusMessage = "保存をキャンセルしたため、終了しませんでした"
+                    notify()
+                    return false
+                }
+                url = chosen
+            }
+            BookmarkStore.shared.startAccessing(url)
+            BookmarkStore.shared.startAccessing(url.deletingLastPathComponent())
+            do {
+                try buffer.save(to: url)
+            } catch {
+                let alert = NSAlert()
+                alert.alertStyle = .critical
+                alert.messageText = "「\(buffer.displayName())」を保存できませんでした"
+                alert.informativeText = error.localizedDescription
+                alert.addButton(withTitle: "OK")
+                alert.runModal()
+                statusMessage = "保存エラー: \(error.localizedDescription)"
+                notify()
+                return false
+            }
+        }
+        return true
     }
 
     func menuUndo() {
@@ -639,13 +747,13 @@ final class AppModel {
             return [
                 .item("新規作成", shortcut: "F2", action: .newBuffer, enabled: true),
                 .item("ファイルを開く...", shortcut: "F3", action: .openFile, enabled: true),
-                .item("上書き保存", shortcut: "^K^D / F10", action: .saveFile, enabled: true),
+                .item("上書き保存", shortcut: "⌃K D / F10", action: .saveFile, enabled: true),
                 .item("名前を付けて保存...", shortcut: "", action: .saveAs, enabled: true),
                 .item("現在のバッファを閉じる", shortcut: "", action: .closeBuffer, enabled: true),
                 .separator,
-                .item(inEditor ? "2画面ファイラーへ切替" : "エディタ画面へ戻る", shortcut: "ESC / F9", action: .toggleFiler, enabled: true),
+                .item(inEditor ? "2画面ファイラーへ切替" : "エディタ画面へ戻る", shortcut: "⎋ / F9", action: .toggleFiler, enabled: true),
                 .separator,
-                .item("終了", shortcut: "^K^Q", action: .quit, enabled: true),
+                .item("終了", shortcut: "⌘Q", action: .quit, enabled: true),
             ]
         case .edit:
             return [
@@ -653,22 +761,22 @@ final class AppModel {
                 .item("やり直し (Redo)", shortcut: "", action: .redo, enabled: canEdit && curBuf().canRedo()),
                 .separator,
                 .item("切り取り (現在行)", shortcut: "", action: .cut, enabled: canEdit),
-                .item(inMd ? "コピー (全文)" : "コピー (現在行)", shortcut: "", action: .copy, enabled: inEditor),
-                .item("貼り付け", shortcut: "Ctrl+V", action: .paste, enabled: canEdit),
+                .item(inMd ? "コピー (全文)" : "コピー (現在行)", shortcut: "⌃C", action: .copy, enabled: inEditor),
+                .item("貼り付け", shortcut: "⌃V", action: .paste, enabled: canEdit),
                 .separator,
-                .item("現在行の削除", shortcut: "Ctrl+Y", action: .deleteLine, enabled: canEdit),
-                .item(inMd ? "ドキュメント先頭へ" : "行頭へ移動", shortcut: "^Q^S / F4", action: .moveLineStart, enabled: inEditor),
-                .item(inMd ? "ドキュメント末尾へ" : "行末へ移動", shortcut: "^Q^D / F5", action: .moveLineEnd, enabled: inEditor),
+                .item("現在行の削除", shortcut: "⌃Y / F6", action: .deleteLine, enabled: canEdit),
+                .item(inMd ? "ドキュメント先頭へ" : "行頭へ移動", shortcut: inMd ? "⌃Q R / F4" : "⌃Q S / F4", action: .moveLineStart, enabled: inEditor),
+                .item(inMd ? "ドキュメント末尾へ" : "行末へ移動", shortcut: inMd ? "⌃Q C / F5" : "⌃Q D / F5", action: .moveLineEnd, enabled: inEditor),
             ]
         case .tools:
             return [
-                .item(inMd ? "テキスト編集モードへ戻す" : "Markdown ビューモードへ切替", shortcut: "Ctrl+P", action: .toggleMarkdownView, enabled: inEditor),
+                .item(inMd ? "テキスト編集モードへ戻す" : "Markdown ビューモードへ切替", shortcut: "⌃P", action: .toggleMarkdownView, enabled: inEditor),
                 .separator,
-                .item("フォントサイズ拡大", shortcut: "Ctrl++", action: .fontZoomIn, enabled: fontSize < Theme.maxFontSize),
-                .item("フォントサイズ縮小", shortcut: "Ctrl+-", action: .fontZoomOut, enabled: fontSize > Theme.minFontSize),
-                .item("フォントサイズリセット (16pt)", shortcut: "Ctrl+0", action: .fontReset, enabled: true),
+                .item("フォントサイズ拡大", shortcut: "⌃+", action: .fontZoomIn, enabled: fontSize < Theme.maxFontSize),
+                .item("フォントサイズ縮小", shortcut: "⌃-", action: .fontZoomOut, enabled: fontSize > Theme.minFontSize),
+                .item("フォントサイズリセット (16pt)", shortcut: "⌃0", action: .fontReset, enabled: true),
                 .separator,
-                .item("次のバッファへ切替", shortcut: "Ctrl+W", action: .nextBuffer, enabled: buffers.count > 1),
+                .item("次のバッファへ切替", shortcut: "⌃W", action: .nextBuffer, enabled: buffers.count > 1),
             ]
         case .about:
             return [
@@ -721,8 +829,74 @@ final class AppModel {
             overlay = overlay.isHelp ? .none : .help
             notify()
         case .showAbout:
-            overlay = .about
-            notify()
+            showAboutPanel()
+        }
+    }
+
+    func showAboutPanel() {
+        openMenu = nil
+        if overlay.isHelp {
+            overlay = .none
+        }
+        notify()
+
+        // Wait until the click or key event that opened this has finished,
+        // so the editor window is not reordered above the panel.
+        DispatchQueue.main.async { [weak self] in
+            self?.presentAboutPanel()
+        }
+    }
+
+    private func presentAboutPanel() {
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.alignment = .center
+        let base: [NSAttributedString.Key: Any] = [
+            .font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
+            .foregroundColor: NSColor.labelColor,
+            .paragraphStyle: paragraph,
+        ]
+        let credits = NSMutableAttributedString(
+            string: "VZ Editor 風の macOS ネイティブ テキストエディタ＆2画面ファイラー\nMIT License\n",
+            attributes: base
+        )
+        if let url = URLPolicy.allowedOpenURL(Theme.appRepoURL) {
+            var linkAttrs = base
+            linkAttrs[.link] = url
+            credits.append(NSAttributedString(string: Theme.appRepoURL, attributes: linkAttrs))
+        }
+
+        var options: [NSApplication.AboutPanelOptionKey: Any] = [
+            .applicationName: Theme.appName,
+            .applicationVersion: Theme.appVersion,
+            .version: "",
+            .credits: credits,
+        ]
+        options[NSApplication.AboutPanelOptionKey(rawValue: "Copyright")] = "© 2026 Touryu Tamane"
+        if let icon = NSApp.applicationIconImage {
+            options[.applicationIcon] = icon
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        let previouslyVisible = Set(NSApp.windows.filter(\.isVisible).map(ObjectIdentifier.init))
+        NSApp.orderFrontStandardAboutPanel(options: options)
+        let shown = NSApp.windows.first {
+            $0 !== window && $0 is NSPanel && $0.isVisible && !previouslyVisible.contains(ObjectIdentifier($0))
+        }
+        if let candidate = shown ?? NSApp.keyWindow, candidate !== window, candidate is NSPanel {
+            aboutPanel = candidate
+        }
+        bringAboutPanelToFront()
+        DispatchQueue.main.async { [weak self] in
+            self?.bringAboutPanelToFront()
+        }
+    }
+
+    private weak var aboutPanel: NSWindow?
+
+    private func bringAboutPanelToFront() {
+        guard let panel = aboutPanel, panel.isVisible else { return }
+        panel.makeKeyAndOrderFront(nil)
+        if let window, window.isVisible {
+            panel.order(.above, relativeTo: window.windowNumber)
         }
     }
 
@@ -774,14 +948,6 @@ final class AppModel {
             overlay = .none
         case .confirmCloseBuffer(let idx, _):
             forceCloseBuffer(idx)
-            return
-        case .confirmQuit:
-            overlay = .none
-            allowQuitWithoutPrompt = true
-            NSApp.terminate(nil)
-            return
-        case .grantAccess:
-            requestFolderAccess()
             return
         default:
             break

@@ -74,15 +74,21 @@ SWIFT
   iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/lz-editor.icns"
 fi
 
+# Sign in a temporary directory: synced folders can reattach FinderInfo mid-build.
+STAGE="$WORK/${APP_NAME}.app"
+ditto --norsrc --noextattr "$APP" "$STAGE"
+rm -rf "$APP"
+
 echo "==> strip extended attributes"
-xattr -cr "$APP"
+xattr -cr "$STAGE"
 
 echo "==> codesign (ad-hoc, sandbox, hardened runtime)"
 codesign --force --deep --sign - --timestamp=none \
   --entitlements "$ROOT/Resources/LZEditor.entitlements" \
   --options runtime \
-  "$APP"
-codesign --verify --verbose=2 "$APP"
+  "$STAGE"
+codesign --verify --verbose=2 "$STAGE"
+mv "$STAGE" "$APP"
 /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP" >/dev/null 2>&1 || true
 
 echo "==> built ${APP}"

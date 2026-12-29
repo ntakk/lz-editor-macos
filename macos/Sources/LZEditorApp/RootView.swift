@@ -127,6 +127,7 @@ final class RootView: NSView {
         menuBar.wantsLayer = true
         menuBar.layer?.backgroundColor = Theme.menuBarBg.cgColor
         var x: CGFloat = 8
+        var popupX: CGFloat = 8
         for menu in TopMenu.allCases {
             let label = menu.label
             let font = Theme.editorFont(size: 12.5)
@@ -146,11 +147,20 @@ final class RootView: NSView {
                 }
             }
             menuBar.addSubview(button)
+            if model.openMenu == menu {
+                popupX = x
+            }
             x += w + 2
         }
         if let open = model.openMenu {
             let entries = model.buildMenuEntries(open)
-            let popup = NSView(frame: NSRect(x: 8, y: 24, width: 276, height: CGFloat(entries.count) * 24 + 8))
+            let itemFont = Theme.editorFont(size: 12.5)
+            let shortcutFont = NSFont.systemFont(ofSize: 12.5)
+            let needed = entries.map { entry -> CGFloat in
+                textSize(entry.label, font: itemFont).width + textSize(entry.shortcut, font: shortcutFont).width
+            }.max() ?? 0
+            let popupW = max(276, ceil(needed) + 52)
+            let popup = FlippedView(frame: NSRect(x: popupX, y: 24, width: popupW, height: CGFloat(entries.count) * 24 + 8))
             popup.wantsLayer = true
             popup.layer?.backgroundColor = Theme.menuPopupBg.cgColor
             popup.layer?.borderColor = Theme.textCyan.cgColor
@@ -161,12 +171,16 @@ final class RootView: NSView {
                     py += 9
                     continue
                 }
-                let item = ChromeButton(frame: NSRect(x: 4, y: py, width: 268, height: 24))
-                item.title = entry.shortcut.isEmpty ? entry.label : "\(entry.label)    \(entry.shortcut)"
-                item.font = Theme.editorFont(size: 12.5)
+                let item = ChromeButton(frame: NSRect(x: 4, y: py, width: popupW - 8, height: 24))
+                item.title = entry.label
+                item.isMenuItem = true
+                item.shortcut = entry.shortcut
+                item.shortcutFont = shortcutFont
+                item.font = itemFont
                 item.fill = idx == model.menuSelectedIdx ? Theme.menuItemHover : Theme.menuPopupBg
                 item.textColor = entry.enabled ? Theme.textWhite : Theme.menuTextDisabled
                 item.enabledClick = entry.enabled
+                item.triggersOnMouseUp = true
                 item.onClick = { [weak self] in
                     if let action = entry.action, entry.enabled {
                         self?.model.executeMenuAction(action)
@@ -333,7 +347,11 @@ final class RootView: NSView {
 
     private func installEventMonitor() {
         eventMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            guard let self, self.window?.isKeyWindow == true else { return event }
+            guard let self, self.window?.isKeyWindow == true, self.window?.attachedSheet == nil else { return event }
+            let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            if flags == [.command] && event.charactersIgnoringModifiers?.lowercased() == "q" {
+                return event
+            }
             if self.handleKey(event) {
                 return nil
             }
@@ -367,17 +385,12 @@ final class RootView: NSView {
             return true
         }
         switch model.overlay {
-        case .confirmCopyOrMove, .confirmDelete, .confirmCloseBuffer, .confirmQuit, .grantAccess:
+        case .confirmCopyOrMove, .confirmDelete, .confirmCloseBuffer:
             if event.keyCode == 36 || event.charactersIgnoringModifiers?.lowercased() == "y" {
                 model.confirmOverlayYes()
                 return true
             }
             if event.charactersIgnoringModifiers?.lowercased() == "n" {
-                model.cancelOverlay()
-                return true
-            }
-        case .about:
-            if event.keyCode == 36 {
                 model.cancelOverlay()
                 return true
             }
@@ -724,6 +737,10 @@ final class RootView: NSView {
     }
 }
 
+final class FlippedView: NSView {
+    override var isFlipped: Bool { true }
+}
+
 final class ChromeButton: NSView {
     var title = ""
     var font = Theme.editorFont(size: 12)
@@ -731,6 +748,11 @@ final class ChromeButton: NSView {
     var textColor = Theme.textWhite
     var onClick: (() -> Void)?
     var enabledClick = true
+    var triggersOnMouseUp = false
+    var isMenuItem = false
+    var shortcut = ""
+    var shortcutFont = NSFont.systemFont(ofSize: 12.5)
+    private var pressed = false
     private var hovering = false
 
     override var isFlipped: Bool { true }
@@ -741,11 +763,40 @@ final class ChromeButton: NSView {
         Theme.borderBlue.setStroke()
         bounds.frame()
         let size = textSize(title, font: font)
+        if isMenuItem {
+            drawText(title, at: NSPoint(x: 10, y: (bounds.height - size.height) / 2), font: font, color: textColor)
+            if !shortcut.isEmpty {
+                let keySize = textSize(shortcut, font: shortcutFont)
+                drawText(shortcut, at: NSPoint(x: bounds.width - keySize.width - 10, y: (bounds.height - keySize.height) / 2), font: shortcutFont, color: textColor)
+            }
+            return
+        }
         drawText(title, at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2), font: font, color: textColor)
     }
 
     override func mouseDown(with event: NSEvent) {
-        if enabledClick { onClick?() }
+        guard enabledClick else { return }
+        if triggersOnMouseUp {
+            pressed = true
+            hovering = true
+            needsDisplay = true
+        } else {
+            onClick?()
+        }
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        guard pressed else { return }
+        pressed = false
+        if bounds.contains(convert(event.locationInWindow, from: nil)) {
+            onClick?()
+        }
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard pressed else { return }
+        hovering = bounds.contains(convert(event.locationInWindow, from: nil))
+        needsDisplay = true
     }
 
     override func updateTrackingAreas() {

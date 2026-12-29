@@ -3,7 +3,7 @@ import LZEditorCore
 
 final class OverlayView: NSView, NSTextFieldDelegate {
     weak var model: AppModel?
-    private let panel = NSView()
+    private let panel = FlippedView()
     private let titleLabel = NSTextField(labelWithString: "")
     private let bodyLabel = NSTextField(wrappingLabelWithString: "")
     private let input = NSTextField()
@@ -68,17 +68,6 @@ final class OverlayView: NSView, NSTextFieldDelegate {
             input.isHidden = true
             okButton.title = "閉じる"
             cancelButton.isHidden = true
-        case .about:
-            titleLabel.stringValue = "LZ Editor について"
-            bodyLabel.stringValue = """
-            Version \(Theme.appVersion)
-            Swift + AppKit 製のネイティブ GUI VZ Editor クローン & 2画面ファイラー
-            MIT License © 2026 Touryu Tamane
-            \(Theme.appRepoURL)
-            """
-            input.isHidden = true
-            okButton.title = "閉じる"
-            cancelButton.isHidden = true
         case .rename(_, let name):
             titleLabel.stringValue = "リネーム (F2)"
             bodyLabel.stringValue = "新しい名前を入力してください"
@@ -122,18 +111,6 @@ final class OverlayView: NSView, NSTextFieldDelegate {
             input.isHidden = true
             okButton.title = "保存せず閉じる"
             cancelButton.isHidden = false
-        case .confirmQuit:
-            titleLabel.stringValue = "終了確認"
-            bodyLabel.stringValue = "未保存の変更があるバッファがあります。終了しますか？"
-            input.isHidden = true
-            okButton.title = "保存せず終了"
-            cancelButton.isHidden = false
-        case .grantAccess:
-            titleLabel.stringValue = "フォルダへのアクセス許可"
-            bodyLabel.stringValue = "App Sandbox のため、2画面ファイラーでフォルダを閲覧するには許可が必要です。ホームフォルダなどを選んでください。"
-            input.isHidden = true
-            okButton.title = "フォルダを選ぶ"
-            cancelButton.isHidden = false
         }
         needsLayout = true
         needsDisplay = true
@@ -158,7 +135,7 @@ final class OverlayView: NSView, NSTextFieldDelegate {
     @objc private func okClicked() {
         guard let model else { return }
         switch model.overlay {
-        case .help, .about:
+        case .help:
             model.cancelOverlay()
         case .rename, .newFile, .newDir:
             model.overlayInput = input.stringValue
