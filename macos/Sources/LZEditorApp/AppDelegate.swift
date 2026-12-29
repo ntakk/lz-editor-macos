@@ -227,6 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func menuSelectAll(_ sender: Any?) { edit(#selector(NSText.selectAll(_:))) { $0.menuSelectAll() } }
     @objc func menuToggleWrap(_ sender: Any?) { model?.toggleWrap() }
     @objc func menuPreviousBuffer(_ sender: Any?) { run { $0.executeMenuAction(.previousBuffer) } }
+    @objc func menuPrint(_ sender: Any?) { run { $0.executeMenuAction(.print) } }
     @objc func menuBufferList(_ sender: Any?) { run { $0.executeMenuAction(.bufferList) } }
     @objc func menuSettings(_ sender: Any?) { model?.showSettings() }
     @objc func menuFind(_ sender: Any?) { runSearch { $0.openSearch(replace: false) } }
@@ -278,6 +279,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         addCommandItem(fileMenu, "上書き保存", #selector(menuSave(_:)), "s")
         addCommandItem(fileMenu, "名前を付けて保存...", #selector(menuSaveAs(_:)), "s", shift: true)
         addCommandItem(fileMenu, "現在のバッファを閉じる", #selector(menuCloseBuffer(_:)), "w")
+        fileMenu.addItem(.separator())
+        addCommandItem(fileMenu, "印刷...", #selector(menuPrint(_:)), "p")
         fileMenu.addItem(.separator())
         filerMenuItem = addShortcutItem(fileMenu, "2画面ファイラーへ切替", #selector(menuToggleFiler(_:)), function: NSF9FunctionKey)
         fileMenu.addItem(withTitle: "フォルダへのアクセスを許可...", action: #selector(menuGrantAccess(_:)), keyEquivalent: "")
