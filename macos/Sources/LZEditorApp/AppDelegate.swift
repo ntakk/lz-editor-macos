@@ -195,6 +195,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         case #selector(menuCut(_:)), #selector(menuPaste(_:)), #selector(menuSelectAll(_:)):
             return fieldEditor != nil || canEdit
         case #selector(menuFind(_:)), #selector(menuReplace(_:)), #selector(menuFindNext(_:)), #selector(menuFindPrevious(_:)): return canEdit
+        case #selector(menuToggleWrap(_:)):
+            item.state = model.settings.wordWrap ? .on : .off
+            return true
         case #selector(menuCopy(_:)): return fieldEditor != nil || inEditor
         default: return true
         }
@@ -216,6 +219,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
     @objc func menuCopy(_ sender: Any?) { edit(#selector(NSText.copy(_:))) { $0.menuCopy() } }
     @objc func menuPaste(_ sender: Any?) { edit(#selector(NSText.paste(_:))) { $0.menuPaste() } }
     @objc func menuSelectAll(_ sender: Any?) { edit(#selector(NSText.selectAll(_:))) { $0.menuSelectAll() } }
+    @objc func menuToggleWrap(_ sender: Any?) { model?.toggleWrap() }
     @objc func menuSettings(_ sender: Any?) { model?.showSettings() }
     @objc func menuFind(_ sender: Any?) { runSearch { $0.openSearch(replace: false) } }
     @objc func menuReplace(_ sender: Any?) { runSearch { $0.openSearch(replace: true) } }
@@ -296,6 +300,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate, NSMe
         addShortcutItem(toolsMenu, "フォントサイズ縮小", #selector(menuZoomOut(_:)), control: "-")
         addShortcutItem(toolsMenu, "フォントサイズリセット", #selector(menuZoomReset(_:)), control: "0")
         addShortcutItem(toolsMenu, "次のバッファへ切替", #selector(menuNextBuffer(_:)), control: "w", editorOnly: true)
+        toolsMenu.addItem(withTitle: "右端で折り返す", action: #selector(menuToggleWrap(_:)), keyEquivalent: "")
         toolsItem.submenu = toolsMenu
         main.addItem(toolsItem)
 

@@ -12,6 +12,7 @@ public struct EditorSettings: Equatable {
     public var showLineNumbers = true
     public var showNewlines = true
     public var showWhitespace = false
+    public var wordWrap = false
 
     public init() {}
 
@@ -40,6 +41,7 @@ public struct SettingsStore {
         s.showLineNumbers = bool("lz.showLineNumbers", s.showLineNumbers)
         s.showNewlines = bool("lz.showNewlines", s.showNewlines)
         s.showWhitespace = bool("lz.showWhitespace", s.showWhitespace)
+        s.wordWrap = bool("lz.wordWrap", s.wordWrap)
         return s.sanitized()
     }
 
@@ -51,6 +53,7 @@ public struct SettingsStore {
         defaults.set(s.showLineNumbers, forKey: "lz.showLineNumbers")
         defaults.set(s.showNewlines, forKey: "lz.showNewlines")
         defaults.set(s.showWhitespace, forKey: "lz.showWhitespace")
+        defaults.set(s.wordWrap, forKey: "lz.wordWrap")
     }
 
     private func bool(_ key: String, _ fallback: Bool) -> Bool {

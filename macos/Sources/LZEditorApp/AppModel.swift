@@ -49,7 +49,7 @@ enum MenuAction {
     case toggleMarkdownView, fontZoomIn, fontZoomOut, fontReset, nextBuffer
     case showHelp, showAbout
     case find, replace, findNext, findPrevious
-    case settings
+    case settings, toggleWrap
 }
 
 enum EditorAction {
@@ -138,6 +138,30 @@ final class AppModel {
     var statusMessage: String
     var imePreedit = ""
     var fontSize: CGFloat = Theme.defaultFontSize
+    var wrapCols = 80
+    private weak var wrapCacheBuffer: TextBuffer?
+    private var wrapCache: (revision: UInt64, layout: WrapLayout)?
+
+    func wrapLayout() -> WrapLayout {
+        let buf = curBuf()
+        guard settings.wordWrap else { return WrapLayout(lines: buf.lines, maxCols: nil) }
+        if wrapCacheBuffer === buf, let c = wrapCache, c.revision == buf.revision, c.layout.maxCols == wrapCols {
+            return c.layout
+        }
+        let layout = WrapLayout(lines: buf.lines, maxCols: wrapCols)
+        wrapCacheBuffer = buf
+        wrapCache = (buf.revision, layout)
+        return layout
+    }
+
+    func toggleWrap() {
+        var s = settings
+        s.wordWrap.toggle()
+        updateSettings(s)
+        curSlot().scrollX = 0
+        statusMessage = s.wordWrap ? "右端で折り返します" : "折り返しを解除しました"
+        notify()
+    }
     private(set) var settings = EditorSettings()
     private var settingsStore: SettingsStore?
     private var settingsController: SettingsWindowController?
@@ -647,7 +671,7 @@ final class AppModel {
     }
 
     func moveCursor(_ move: CursorMove, extendingSelection: Bool) {
-        curBuf().move(move, extendingSelection: extendingSelection)
+        curBuf().move(move, extendingSelection: extendingSelection, layout: wrapLayout())
         needScrollToCursor = true
         notify()
     }
@@ -730,9 +754,9 @@ final class AppModel {
             triggerOpen()
             return
         case .moveLineStart:
-            if inView { curSlot().mdScrollY = 0 } else { curBuf().move(.lineStart, extendingSelection: false); needScrollToCursor = true }
+            if inView { curSlot().mdScrollY = 0 } else { curBuf().move(.lineStart, extendingSelection: false, layout: wrapLayout()); needScrollToCursor = true }
         case .moveLineEnd:
-            if inView { curSlot().mdScrollY = 1_000_000 } else { curBuf().move(.lineEnd, extendingSelection: false); needScrollToCursor = true }
+            if inView { curSlot().mdScrollY = 1_000_000 } else { curBuf().move(.lineEnd, extendingSelection: false, layout: wrapLayout()); needScrollToCursor = true }
         case .deleteLine:
             if inView {
                 statusMessage = "ビューモード中は編集できません (^P / Option+P で編集モードへ)"
@@ -870,6 +894,7 @@ final class AppModel {
                 .separator,
                 .item("次のバッファへ切替", shortcut: "⌃W", action: .nextBuffer, enabled: buffers.count > 1),
                 .separator,
+                .item(settings.wordWrap ? "右端で折り返さない" : "右端で折り返す", shortcut: "", action: .toggleWrap, enabled: true),
                 .item("設定...", shortcut: "⌘,", action: .settings, enabled: true),
             ]
         case .about:
@@ -910,6 +935,7 @@ final class AppModel {
         case .paste: menuPaste()
         case .selectAll: menuSelectAll()
         case .settings: showSettings()
+        case .toggleWrap: toggleWrap()
         case .find: openSearch(replace: false)
         case .replace: openSearch(replace: true)
         case .findNext: findNext()
